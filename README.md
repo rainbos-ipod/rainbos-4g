@@ -43,7 +43,8 @@ Established gaps, each with its ticket: how menus, settings and strings are adde
 ([0034](../rainbow-ipod-installer/issues/0034-menus-strings-and-settings-in-retailos-3-1-1.md)), how much heap is free
 ([0033](../rainbow-ipod-installer/issues/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md)), and
 booting a modified image at all, first in an emulator
-([0031](../rainbow-ipod-installer/issues/0031-boot-stock-3-1-1-in-an-emulator-as-the-development-player.md)).
+([0039](../rainbow-ipod-installer/issues/0039-emulator-e0-cpu-memory-map-and-simulated-boot-to-apple-s-logo.md)
+to [0041](../rainbow-ipod-installer/issues/0041-emulator-e2-headless-runs-scripted-input-screenshots-gdb-and-probes.md)).
 
 ## Contents today
 
