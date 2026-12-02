@@ -1,0 +1,115 @@
+use std::path::PathBuf;
+use std::process::ExitCode;
+use testlib::{library, mp4, ImageOptions};
+
+const USAGE: &str = "\
+usage: testlib --tracks <n> --out <disk.img> [options]
+       testlib m4b --hours <h> --rate <hz> --channels <1|2> [--mdhd-v1] --out <file.m4b>
+
+Builds a raw iPod 4G disk image: MBR, an empty firmware partition, and a FAT32 volume with an iTunesDB of <n>
+synthetic tracks. Prints what the firmware should show. Output depends only on the options.
+
+  --tracks <n>          songs in the library
+  --out <file>          where to write the image
+  --seed <n>            names, lengths and ids come from this (default 1)
+  --audio               give every song a 1-second silent MP3
+  --audiobooks          add the 21 long silent .m4b files (about 220 MB)
+  --cluster-bytes <n>   FAT32 cluster size (default 4096)
+  --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
+  --manifest <file>     also write the summary to <file>
+  --db <file>           also write the iTunesDB on its own to <file>
+
+The m4b form writes one audiobook file on its own, for checking with a decoder.";
+
+fn num(s: &str) -> Result<u64, String> {
+    let r = match s.strip_prefix("0x") {
+        Some(h) => u64::from_str_radix(h, 16),
+        None => s.replace('_', "").parse(),
+    };
+    r.map_err(|_| format!("not a number: {s}"))
+}
+
+fn run() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("m4b") {
+        return m4b(&args[1..]);
+    }
+    let mut opts = ImageOptions {
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false },
+        cluster_bytes: 4096,
+        volume_mib: 0,
+    };
+    let (mut out, mut manifest, mut db, mut tracks) = (None, None, None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--tracks" => tracks = Some(num(&val()?)? as usize),
+            "--out" => out = Some(PathBuf::from(val()?)),
+            "--seed" => opts.library.seed = num(&val()?)?,
+            "--audio" => opts.library.audio = true,
+            "--audiobooks" => opts.library.audiobooks = true,
+            "--cluster-bytes" => opts.cluster_bytes = num(&val()?)? as u32,
+            "--volume-mib" => opts.volume_mib = num(&val()?)?,
+            "--manifest" => manifest = Some(PathBuf::from(val()?)),
+            "--db" => db = Some(PathBuf::from(val()?)),
+            "-h" | "--help" => return Err(String::new()),
+            _ => return Err(format!("unknown option {a}")),
+        }
+    }
+    opts.library.tracks = tracks.ok_or("--tracks is required")?;
+    let out = out.ok_or("--out is required")?;
+    if !opts.cluster_bytes.is_power_of_two() || !(512..=65536).contains(&opts.cluster_bytes) {
+        return Err("--cluster-bytes must be a power of two from 512 to 65536".into());
+    }
+    let built = testlib::write(&opts, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let text = built.library.manifest();
+    print!("{text}");
+    println!("image: {} ({} MiB volume)", out.display(), built.volume.len() >> 20);
+    if let Some(m) = manifest {
+        std::fs::write(&m, &text).map_err(|e| format!("{}: {e}", m.display()))?;
+    }
+    if let Some(d) = db {
+        std::fs::write(&d, &built.database).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    Ok(())
+}
+
+fn m4b(args: &[String]) -> Result<(), String> {
+    let mut book = mp4::Book { hours: 0, sample_rate: 44100, channels: 2, mdhd_v1: false };
+    let mut out = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--hours" => book.hours = num(&val()?)? as u32,
+            "--rate" => book.sample_rate = num(&val()?)? as u32,
+            "--channels" => book.channels = num(&val()?)? as u16,
+            "--mdhd-v1" => book.mdhd_v1 = true,
+            "--out" => out = Some(PathBuf::from(val()?)),
+            _ => return Err(format!("unknown option {a}")),
+        }
+    }
+    let out = out.ok_or("--out is required")?;
+    if book.hours == 0 || ![44100, 22050].contains(&book.sample_rate) || !(1..=2).contains(&book.channels) {
+        return Err("need --hours above 0, --rate 44100 or 22050, --channels 1 or 2".into());
+    }
+    let mut f = std::io::BufWriter::new(std::fs::File::create(&out).map_err(|e| e.to_string())?);
+    book.write_to(&mut f).map_err(|e| e.to_string())?;
+    println!("{}: mdhd v{}, {} samples, {} bytes", out.display(), book.mdhd_version(), book.samples(), book.len());
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("testlib: {e}\n\n{USAGE}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -48,5 +48,7 @@ to [0041](../rainbow-ipod-installer/issues/0041-emulator-e2-headless-runs-script
 
 ## Contents today
 
+- [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
+  long silent audiobooks, for the emulator and the player. Everything in an image is generated.
 - [`tools/armv4t-spike/`](tools/armv4t-spike/) — an unproven ARMv4T compile-and-link spike. Read its README
   before trusting it. It shows how to assemble and link at an absolute address; it does not show code that runs.

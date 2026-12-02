@@ -1,0 +1,322 @@
+//! A synthetic library: artists, albums, tracks and playlists, from a seed and a track count.
+//!
+//! Artist and album names are unique, so the counts the firmware should show follow from the data. Album artist
+//! (kind 22) is present on two albums in three and absent on the rest, so Album Artists can test its fallback, and
+//! every seventh album is a compilation under "Various Artists".
+
+use crate::mp3;
+use crate::mp4::{self, Book};
+use crate::rng::Rng;
+use std::collections::BTreeSet;
+
+/// 2026-01-01 00:00:00 UTC in seconds since 1904, the iPod's epoch. Every timestamp in the database is this one.
+pub const TIMESTAMP: u32 = 3_850_070_400;
+/// Music folders `F00` to `F49`, as iTunes makes them.
+pub const FOLDERS: usize = 50;
+pub const BOOK_ARTIST: &str = "Rainbow Test Books";
+pub const BOOK_ALBUM: &str = "Audiobook Tests";
+
+const SYLLABLES: [&str; 36] = [
+    "ka", "lo", "ren", "mi", "sa", "tor", "vel", "an", "bri", "dun", "el", "fa", "gor", "hal", "is", "jun", "kel",
+    "lum", "mor", "nes", "or", "pa", "quin", "ros", "sel", "tam", "ul", "ven", "wyn", "xo", "yar", "zel", "lé",
+    "mü", "ño", "ça",
+];
+const GENRES: [&str; 12] = [
+    "Rock", "Jazz", "Classical", "Electronic", "Folk", "Hip Hop", "Soul", "Country", "Blues", "Ambient", "Pop",
+    "Reggae",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Media {
+    Song,
+    Book(Book),
+}
+
+#[derive(Clone, Debug)]
+pub struct Track {
+    pub id: u32,
+    pub dbid: u64,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub album_artist: Option<String>,
+    pub sort_artist: Option<String>,
+    pub sort_album_artist: Option<String>,
+    pub composer: Option<String>,
+    pub genre: String,
+    pub year: u32,
+    pub track_number: u32,
+    pub track_count: u32,
+    pub compilation: bool,
+    pub length_ms: u32,
+    pub size: u32,
+    pub bitrate_kbps: u32,
+    pub sample_rate: u32,
+    pub folder: usize,
+    pub file_name: String,
+    pub media: Media,
+}
+
+impl Track {
+    /// The path as the database stores it.
+    pub fn ipod_path(&self) -> String {
+        format!(":iPod_Control:Music:F{:02}:{}", self.folder, self.file_name)
+    }
+
+    /// The path on the FAT volume.
+    pub fn volume_path(&self) -> String {
+        format!("iPod_Control/Music/F{:02}/{}", self.folder, self.file_name)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Playlist {
+    pub name: String,
+    pub dbid: u64,
+    pub master: bool,
+    pub track_ids: Vec<u32>,
+}
+
+pub struct Options {
+    pub tracks: usize,
+    pub seed: u64,
+    /// Write a silent MP3 for every song. Without it the database points at files that do not exist.
+    pub audio: bool,
+    /// Add the audiobook set from [`mp4::standard_set`], with its files.
+    pub audiobooks: bool,
+}
+
+pub struct Library {
+    pub name: String,
+    pub dbid: u64,
+    pub tracks: Vec<Track>,
+    pub playlists: Vec<Playlist>,
+    /// The one silent MP3 every song uses, when songs have audio.
+    pub song_audio: Option<Vec<u8>>,
+}
+
+pub struct Counts {
+    pub songs: usize,
+    pub audiobooks: usize,
+    pub artists: usize,
+    pub albums: usize,
+    pub genres: usize,
+    pub composers: usize,
+    pub with_album_artist: usize,
+    pub compilations: usize,
+    pub playlists: usize,
+}
+
+fn word(rng: &mut Rng) -> String {
+    let n = rng.range(2, 3);
+    let mut s = String::new();
+    for _ in 0..n {
+        s.push_str(SYLLABLES[rng.below(SYLLABLES.len() as u64) as usize]);
+    }
+    let mut c = s.chars();
+    let first = c.next().unwrap();
+    first.to_uppercase().chain(c).collect()
+}
+
+fn unique(rng: &mut Rng, seen: &mut BTreeSet<String>, make: impl Fn(&mut Rng) -> String) -> String {
+    loop {
+        let s = make(rng);
+        if seen.insert(s.clone()) {
+            return s;
+        }
+    }
+}
+
+fn without_the(name: &str) -> Option<String> {
+    name.strip_prefix("The ").map(str::to_string)
+}
+
+pub fn build(opts: &Options) -> Library {
+    let mut rng = Rng::new(opts.seed);
+    let n = opts.tracks;
+    let albums_estimate = n.div_ceil(11).max(1);
+    let n_artists = albums_estimate.div_ceil(3);
+
+    let mut names = BTreeSet::new();
+    names.insert("Various Artists".to_string());
+    names.insert(BOOK_ARTIST.to_string());
+    let artists: Vec<String> = (0..n_artists)
+        .map(|i| {
+            unique(&mut rng, &mut names, |r| {
+                let base = if r.below(2) == 0 { word(r) } else { format!("{} {}", word(r), word(r)) };
+                if i % 8 == 3 {
+                    format!("The {base}")
+                } else {
+                    base
+                }
+            })
+        })
+        .collect();
+
+    let song_audio = opts.audio.then(|| mp3::silent(1000));
+    let mut album_names = BTreeSet::new();
+    album_names.insert(BOOK_ALBUM.to_string());
+    let mut tracks = Vec::with_capacity(n);
+    let mut album_index = 0usize;
+    while tracks.len() < n {
+        let size = (rng.range(8, 14) as usize).min(n - tracks.len());
+        let compilation = album_index % 7 == 6;
+        let artist = &artists[album_index % n_artists];
+        let album = unique(&mut rng, &mut album_names, |r| format!("{} {}", word(r), word(r)));
+        let genre = GENRES[rng.below(GENRES.len() as u64) as usize];
+        let year = 1960 + rng.below(66) as u32;
+        let composer = (album_index % 2 == 0).then(|| format!("{} {}", word(&mut rng), word(&mut rng)));
+        let album_artist = if compilation {
+            Some("Various Artists".to_string())
+        } else if album_index % 3 == 1 {
+            None
+        } else {
+            Some(artist.clone())
+        };
+        for t in 0..size {
+            let index = tracks.len();
+            let track_artist = if compilation {
+                artists[rng.below(n_artists as u64) as usize].clone()
+            } else if album_index % 3 == 2 && t + 1 == size && n_artists > 1 {
+                let guest = &artists[(album_index + 1) % n_artists];
+                format!("{artist} feat. {guest}")
+            } else {
+                artist.clone()
+            };
+            let (length_ms, size_bytes) = match &song_audio {
+                Some(a) => (a.length_ms, a.bytes.len() as u32),
+                None => {
+                    let ms = rng.range(120_000, 420_000) as u32;
+                    (ms, ms * (mp3::BITRATE_KBPS / 8))
+                }
+            };
+            tracks.push(Track {
+                id: 100 + index as u32,
+                dbid: rng.next(),
+                title: if rng.below(2) == 0 { word(&mut rng) } else { format!("{} {}", word(&mut rng), word(&mut rng)) },
+                sort_artist: without_the(&track_artist),
+                artist: track_artist,
+                album: album.clone(),
+                sort_album_artist: album_artist.as_deref().and_then(without_the),
+                album_artist: album_artist.clone(),
+                composer: composer.clone(),
+                genre: genre.to_string(),
+                year,
+                track_number: t as u32 + 1,
+                track_count: size as u32,
+                compilation,
+                length_ms,
+                size: size_bytes,
+                bitrate_kbps: mp3::BITRATE_KBPS,
+                sample_rate: mp3::SAMPLE_RATE,
+                folder: index % FOLDERS,
+                file_name: format!("T{index:06}.mp3"),
+                media: Media::Song,
+            });
+        }
+        album_index += 1;
+    }
+
+    if opts.audiobooks {
+        let set = mp4::standard_set();
+        for (i, book) in set.iter().enumerate() {
+            let index = tracks.len();
+            tracks.push(Track {
+                id: 100 + index as u32,
+                dbid: rng.next(),
+                title: book.title(),
+                artist: BOOK_ARTIST.to_string(),
+                album: BOOK_ALBUM.to_string(),
+                album_artist: None,
+                sort_artist: None,
+                sort_album_artist: None,
+                composer: None,
+                genre: "Audiobook".to_string(),
+                year: 2026,
+                track_number: i as u32 + 1,
+                track_count: set.len() as u32,
+                compilation: false,
+                length_ms: book.length_ms() as u32,
+                size: book.len() as u32,
+                bitrate_kbps: book.bitrate().div_ceil(1000),
+                sample_rate: book.sample_rate,
+                folder: index % FOLDERS,
+                file_name: book.file_name(),
+                media: Media::Book(*book),
+            });
+        }
+    }
+
+    let mut playlists = vec![Playlist {
+        name: "iPod".to_string(),
+        dbid: rng.next(),
+        master: true,
+        track_ids: tracks.iter().map(|t| t.id).collect(),
+    }];
+    let songs: Vec<u32> = tracks.iter().filter(|t| t.media == Media::Song).map(|t| t.id).collect();
+    if !songs.is_empty() {
+        playlists.push(Playlist {
+            name: "Rainbow Test".to_string(),
+            dbid: rng.next(),
+            master: false,
+            track_ids: songs.iter().take(25).rev().copied().collect(),
+        });
+    }
+
+    Library { name: "iPod".to_string(), dbid: rng.next(), tracks, playlists, song_audio: song_audio.map(|a| a.bytes) }
+}
+
+impl Library {
+    pub fn counts(&self) -> Counts {
+        let distinct = |f: &dyn Fn(&Track) -> Option<&str>| {
+            self.tracks.iter().filter_map(f).collect::<BTreeSet<_>>().len()
+        };
+        Counts {
+            songs: self.tracks.iter().filter(|t| t.media == Media::Song).count(),
+            audiobooks: self.tracks.iter().filter(|t| t.media != Media::Song).count(),
+            artists: distinct(&|t| Some(&t.artist)),
+            albums: distinct(&|t| Some(&t.album)),
+            genres: distinct(&|t| Some(&t.genre)),
+            composers: distinct(&|t| t.composer.as_deref()),
+            with_album_artist: self.tracks.iter().filter(|t| t.album_artist.is_some()).count(),
+            compilations: self.tracks.iter().filter(|t| t.compilation).count(),
+            playlists: self.playlists.iter().filter(|p| !p.master).count(),
+        }
+    }
+
+    /// What the generated image should show, as plain `key: value` lines.
+    pub fn manifest(&self) -> String {
+        let c = self.counts();
+        let mut s = format!(
+            "tracks: {}\nsongs: {}\naudiobooks: {}\nartists: {}\nalbums: {}\ngenres: {}\ncomposers: {}\n\
+             tracks with album artist: {}\ncompilation tracks: {}\nplaylists: {}\nsong audio: {}\n",
+            self.tracks.len(),
+            c.songs,
+            c.audiobooks,
+            c.artists,
+            c.albums,
+            c.genres,
+            c.composers,
+            c.with_album_artist,
+            c.compilations,
+            c.playlists,
+            if self.song_audio.is_some() { "silent MP3" } else { "none" },
+        );
+        for t in &self.tracks {
+            if let Media::Book(b) = &t.media {
+                s += &format!(
+                    "audiobook: {} hours={} rate={} channels={} mdhd=v{} samples={} length_ms={} bytes={}\n",
+                    t.ipod_path(),
+                    b.hours,
+                    b.sample_rate,
+                    b.channels,
+                    b.mdhd_version(),
+                    b.samples(),
+                    b.length_ms(),
+                    b.len()
+                );
+            }
+        }
+        s
+    }
+}

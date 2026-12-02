@@ -1,0 +1,70 @@
+# testlib
+
+Builds raw iPod 4G disk images that hold a synthetic music library of any size, for stock RetailOS 3.1.1 in
+[rainbow-emu](../../../rainbow-emu) and on the player through a card reader. Ticket
+[0042](../../../rainbow-ipod-installer/issues/0042-test-library-generator-fat32-disk-images-with-a-music-database-of-any-size.md).
+
+Everything in an image is generated: the partition table, the FAT32 volume, the iTunesDB and the audio. No Apple
+bytes go in or come out, and the same options always produce the same bytes.
+
+## Use
+
+```sh
+cargo build --release
+target/release/testlib --tracks 5000 --out lib5000.img
+target/release/testlib --tracks 100 --audio --audiobooks --out books.img --manifest books.txt
+target/release/testlib m4b --hours 28 --rate 44100 --channels 2 --out B28H44S.m4b
+```
+
+It prints a manifest of what the firmware should show: songs, artists, albums, genres, composers, and each
+audiobook's sample count and `mdhd` version. `--help` lists every option.
+
+A 50,000-track image takes about 0.2 s to build. Images are written sparse, so a 300 MB image with no audio takes
+a few megabytes on disk.
+
+## What an image holds
+
+The disk is laid out like the development player's
+([device facts](../../../rainbow-ipod-installer/docs/spike-4g-mono-device.md)):
+
+| Sectors | What |
+|---|---|
+| 0 | MBR. Entry 0 is type `0x00` at LBA 63 for 80,262 sectors; entry 1 is FAT32 (`0x0b`) at LBA 80,325 |
+| 63 to 80,324 | The firmware partition, all zeros, for the installer's tooling to fill |
+| 80,325 on | The FAT32 volume, 4 KiB clusters, sized to the content with room to spare and at least the FAT32 minimum |
+
+The volume holds `iPod_Control/Music/F00` to `F49`, `iPod_Control/iTunes/iTunesDB` and an empty
+`iPod_Control/Device`. `src/fat32.rs` writes it in one pass with every file contiguous, `.` and `..` first in
+every directory, and a correct FSInfo free count. macOS's `fsck_msdos` passes it, and so does a volume the
+firmware has written to.
+
+The database follows the layout the 3.1.1 importer reads, decoded from the stock image and noted at the top of
+`src/itunesdb.rs`: version `0x0d`, 0xF4-byte track headers, UTF-16 strings, a master playlist, and one small
+playlist. Album artist (kind 22) is present on about two albums in three and absent on the rest, so Album Artists
+can test its fallback. Every seventh album is a compilation under "Various Artists", and artists named "The ..."
+carry sort names (kinds 23 and 29). Artist and album names are unique, so the counts in the manifest are the
+counts the firmware should show.
+
+## Audio
+
+Songs have no audio unless you pass `--audio`. With it, every song is the same 1-second silent MP3: MPEG-1
+Layer III frames with zero side information, built without an encoder.
+
+`--audiobooks` adds 21 long `.m4b` files of silent AAC-LC, built bit by bit: 4, 12, 14, 26 and 28 hours, each at
+44.1 and 22.05 kHz, mono and stereo, plus a 4-hour stereo file with a version 1 `mdhd`. The media timescale is the
+sample rate, as iTunes writes it, so a 28-hour file at 44.1 kHz has more samples than 32 bits can count and
+gets a version 1 header. Every frame is identical, so the sample-size table is one value and the set is about
+220 MB. ffmpeg decodes all of it as silence at the stated length and seeks to hour 27 of the 28-hour file. These
+files are for measuring the length limit in
+[the audiobook findings](../../../rainbow-ipod-installer/docs/research/mp4-audiobook-length.md).
+
+The tracks carry iTunes' audiobook markings (type `M4B `, skip when shuffling, remember position), but 3.1.1 reads
+only the last two. Whether its Audiobooks menu lists them is not yet checked.
+
+## Checked against stock 3.1.1
+
+In rainbow-emu, counting the importer's `mhit` read (`0xb68c0`) and track accept (`0xb6930`) with
+`examples/pc_count.rs`: 3.1.1 opens the database once at boot and accepts every record of the 100-track,
+5,000-track and 100-plus-21-audiobook images, skipping none. The import happens while the first-boot Language
+menu waits for input. Import time per track grows with the library size; see ticket 0042's resolution for the
+50,000-track run.

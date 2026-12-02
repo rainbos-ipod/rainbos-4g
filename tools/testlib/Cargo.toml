@@ -1,0 +1,13 @@
+[package]
+name = "testlib"
+version = "0.1.0"
+edition = "2021"
+description = "Builds iPod 4G disk images holding a synthetic music library, for the emulator and the player"
+publish = false
+
+# A second FAT implementation, to read back what fat32.rs writes.
+[dev-dependencies]
+fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
+
+[profile.test]
+opt-level = 3
