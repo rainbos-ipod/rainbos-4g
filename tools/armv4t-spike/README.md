@@ -1,8 +1,8 @@
 # ARMv4T in-place code spike
 
 Recovered from a spike that died mid-run when the machine slept. This is a spike, not a build system, and
-nothing here is wired into anything. The effort that would use it has no defined target yet: see
-[Direction for the iPod 4G firmware effort](../../../rainbow-ipod-installer/issues/0029-direction-for-the-ipod-4g-firmware-effort.md).
+nothing here is wired into anything. It is the groundwork for the toolchain in
+[the firmware spec](../../../rainbow-ipod-installer/docs/specs/rainbos-4g-firmware.md): Apple clang, ARM7TDMI, ARM mode only.
 
 ## What is here
 

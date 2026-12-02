@@ -1,16 +1,18 @@
 # RainbOS 4G
 
 Patched-stock firmware for the iPod 4th-generation mono, the first RainbOS. Work happens here, decisions about
-what it should be happen in the installer repository until someone rules on them.
+what it should be live in the installer repository.
 
-**Status: no direction yet.** What this effort is for, what its first deliverable is, and what counts as success
-are all unsettled, and that is the ticket to work rather than any code in this repository:
-[Direction for the iPod 4G firmware effort](../rainbow-ipod-installer/issues/0029-direction-for-the-ipod-4g-firmware-effort.md).
+**Status: direction set, work starting.** What RainbOS is for and how it is shaped is in
+[the firmware spec](../rainbow-ipod-installer/docs/specs/rainbos-4g-firmware.md): a thin core flashed into the image,
+holding every bug fix, the extension loader and a safe-boot combination, with features as extensions on the data
+volume. The work is tracked on
+[the RainbOS 4G map](../rainbow-ipod-installer/issues/0030-map-rainbos-4g-from-first-boot-to-first-feature.md).
 
 ## What lives where
 
-- This repository: firmware build work for the 4G mono, tooling, analysis scripts, and eventually patch
-  descriptors and any in-image payload.
+- This repository: the RainbOS core, the project's extensions, the extension SDK (headers, the versioned API
+  and the 3.1.1 symbol file), and the build and check tooling.
 - [rainbow-ipod-installer](../rainbow-ipod-installer): the installer application, the decision map and tickets,
   the glossary, the installer architecture, and the measurements taken from the device.
 - `~/ipod-research/4g-mono/`: dumps of the attached player and stock Apple images downloaded for comparison.
@@ -35,10 +37,13 @@ All read-only, on the attached player and the byte-matched stock image, and true
 | Sixteen byte-verified hook sites for one album-artist implementation | [album-artists-hook-sites.md](../rainbow-ipod-installer/docs/research/album-artists-hook-sites.md) |
 | What the installed Rockbox loader owns | [rockbox-coexistence.md](../rainbow-ipod-installer/docs/research/rockbox-coexistence.md) |
 | Device facts, coordinates, and the read-only probe | [spike-4g-mono-device.md](../rainbow-ipod-installer/docs/spike-4g-mono-device.md) |
+| What 3.1.1 offers code loaded at run time: file layer, heap, cache, what is removable | [osos-runtime-capabilities.md](../rainbow-ipod-installer/docs/research/osos-runtime-capabilities.md) |
 
-Established gaps, all of them in the way of planning: the menus, settings and strings mechanism on this
-generation is unestablished, free run-time memory is unmeasured, and no modified image has ever been booted on
-this hardware.
+Established gaps, each with its ticket: how menus, settings and strings are added
+([0034](../rainbow-ipod-installer/issues/0034-menus-strings-and-settings-in-retailos-3-1-1.md)), how much heap is free
+([0033](../rainbow-ipod-installer/issues/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md)), and
+booting a modified image at all, first in an emulator
+([0031](../rainbow-ipod-installer/issues/0031-boot-stock-3-1-1-in-an-emulator-as-the-development-player.md)).
 
 ## Contents today
 
