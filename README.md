@@ -3,11 +3,11 @@
 Patched-stock firmware for the iPod 4th-generation mono, the first RainbOS. Work happens here, decisions about
 what it should be live in the installer repository.
 
-**Status: direction set, work starting.** What RainbOS is for and how it is shaped is in
+**Status: the first core runs in the emulator.** What RainbOS is for and how it is shaped is in
 [the firmware spec](../rainbow-ipod-installer/docs/specs/rainbos-4g-firmware.md): a thin core flashed into the image,
 holding every bug fix, the extension loader and a safe-boot combination, with features as extensions on the data
 volume. The work is tracked on
-[the RainbOS 4G map](../rainbow-ipod-installer/issues/0030-map-rainbos-4g-from-first-boot-to-first-feature.md).
+[the RainbOS 4G map](../rainbow-ipod-installer/issues/initial-research/0030-map-rainbos-4g-from-first-boot-to-first-feature.md).
 
 ## What lives where
 
@@ -38,16 +38,19 @@ All read-only, on the attached player and the byte-matched stock image, and true
 | What the installed Rockbox loader owns | [rockbox-coexistence.md](../rainbow-ipod-installer/docs/research/rockbox-coexistence.md) |
 | Device facts, coordinates, and the read-only probe | [spike-4g-mono-device.md](../rainbow-ipod-installer/docs/spike-4g-mono-device.md) |
 | What 3.1.1 offers code loaded at run time: file layer, heap, cache, what is removable | [osos-runtime-capabilities.md](../rainbow-ipod-installer/docs/research/osos-runtime-capabilities.md) |
+| Where the heap goes: the read-ahead cache, cost per track, Shuffle Songs | [heap-at-run-time.md](../rainbow-ipod-installer/docs/research/heap-at-run-time.md) |
 
-Established gaps, each with its ticket: how menus, settings and strings are added
-([0034](../rainbow-ipod-installer/issues/0034-menus-strings-and-settings-in-retailos-3-1-1.md)), how much heap is free
-([0033](../rainbow-ipod-installer/issues/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md)), and
-booting a modified image at all, first in an emulator
-([0039](../rainbow-ipod-installer/issues/0039-emulator-e0-cpu-memory-map-and-simulated-boot-to-apple-s-logo.md)
-to [0041](../rainbow-ipod-installer/issues/0041-emulator-e2-headless-runs-scripted-input-screenshots-gdb-and-probes.md)).
+The gaps this section used to list are closed: menus, strings and settings in
+[0034](../rainbow-ipod-installer/issues/initial-research/0034-menus-strings-and-settings-in-retailos-3-1-1.md), and booting a modified image in an emulator in
+[0039](../rainbow-ipod-installer/issues/initial-research/0039-emulator-e0-cpu-memory-map-and-simulated-boot-to-apple-s-logo.md)
+to [0041](../rainbow-ipod-installer/issues/initial-research/0041-emulator-e2-headless-runs-scripted-input-screenshots-gdb-and-probes.md). How much heap is free is
+measured in the emulator by [0033](../rainbow-ipod-installer/issues/initial-research/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md), whose
+steps on the player are still open.
 
 ## Contents today
 
+- [`core/`](core/): the RainbOS core, milestone M1: a safe-boot check, one file read through Apple's file layer,
+  and a heap report on the data volume, with its build, an end-to-end test in rainbow-emu, and the heap sweep.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.
 - [`tools/armv4t-spike/`](tools/armv4t-spike/) — an unproven ARMv4T compile-and-link spike. Read its README

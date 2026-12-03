@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Builds the RainbOS 4G core into a patch file for the installer.
+
+    python3 core/build.py [--stock Firmware-4.3.1.1] [--out build/core]
+
+Compiles core.c and hooks.S for the ARM7TDMI in ARM state with Apple's clang, links them at 0x356f20 with
+ld.lld, refuses any instruction the ARM7TDMI cannot run, and writes `rainbos-core.json`: the linked core appended
+to osos, and a `bl` into it at each hook site. Each hook site's write carries the SHA-256 of the stock instruction
+it replaces, so the patch never holds Apple's bytes. With --stock, the build also checks those instructions
+against the stock binary itself.
+"""
+
+import argparse
+import hashlib
+import json
+import re
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+BASE = 0x356F20
+# SHA-256 of Apple's Firmware-4.3.1.1, as in the installer's model entry.
+STOCK_SHA256 = "5b5ce4e560ce03859a2ec30ca7f36ada01dd68e15ce0ca62b3bf847158378d58"
+# Image offset 0 is file offset 0x4600 in the stock binary.
+STOCK_IMAGE_AT = 0x4600
+STOCK_IMAGE_LEN = 0x356F14
+
+# Each hook site: image offset, the stock instruction there, and the stub that replaces it.
+HOOKS = [
+    (0x0D31B8, 0xE1A04000, "hook_boot"),    # mov r4, r0: the database parse driver, after its push
+    (0x0B7420, 0xE28D0064, "hook_import"),  # add r0, sp, #0x64: the importer's normal exit
+    (0x07CDEC, 0xE5954020, "hook_event"),   # ldr r4, [r5, #0x20]: the interface task's event loop
+]
+
+CFLAGS = [
+    "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-mfloat-abi=soft", "-mno-unaligned-access",
+    "-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
+    "-ffunction-sections", "-fdata-sections", "-Os", "-std=c11", "-Wall", "-Wextra", "-Werror",
+]
+
+COND = r"(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?"
+# Every mnemonic the ARM7TDMI runs in ARM state, as GNU objdump prints them. Anything else is refused, which
+# catches MOVW, MOVT, BLX, CLZ, LDRD and the rest of ARMv5 and later.
+ARMV4T = [
+    rf"(?:and|eor|sub|rsb|add|adc|sbc|rsc|orr|bic|mov|mvn|lsl|lsr|asr|ror|rrx){COND}s?{COND}",
+    rf"(?:tst|teq|cmp|cmn){COND}",
+    rf"(?:mul|mla|umull|umlal|smull|smlal){COND}s?{COND}",
+    rf"(?:ldr|str){COND}(?:b|h|sb|sh|t|bt)?{COND}",
+    rf"(?:ldm|stm){COND}(?:ia|ib|da|db|fd|ed|fa|ea)?{COND}",
+    rf"(?:push|pop){COND}",
+    rf"swpb?{COND}",
+    rf"(?:b|bl|bx){COND}",
+    rf"(?:mrs|msr|svc|swi){COND}",
+]
+ARMV4T_RE = re.compile("^(?:" + "|".join(ARMV4T) + ")$")
+
+
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"{' '.join(map(str, cmd))}\n{r.stdout}{r.stderr}")
+    return r.stdout
+
+
+def symbols(elf):
+    out = {}
+    for line in run(["arm-none-eabi-nm", elf]).splitlines():
+        parts = line.split()
+        if len(parts) == 3:
+            out[parts[2]] = int(parts[0], 16)
+    return out
+
+
+def check_instructions(elf, syms):
+    """Refuses Thumb code and any instruction outside ARMv4T."""
+    thumb = [n for n in syms if n == "$t" or n.startswith("$t.")]
+    if thumb:
+        sys.exit("the core contains Thumb code, which the firmware never switches to")
+    bad = []
+    for line in run(["arm-none-eabi-objdump", "-d", "--no-show-raw-insn", elf]).splitlines():
+        m = re.match(r"^\s*([0-9a-f]+):\s+(\S+)", line)
+        if not m or m.group(2).startswith("."):
+            continue
+        if not ARMV4T_RE.match(m.group(2)):
+            bad.append(line.strip())
+    raw = run(["arm-none-eabi-objdump", "-d", elf])
+    for line in raw.splitlines():
+        m = re.match(r"^\s*([0-9a-f]+):\s+([0-9a-f]{8})\s+nop", line)
+        if m and m.group(2) != "e1a00000":
+            bad.append(line.strip())
+    if bad:
+        sys.exit("the core uses instructions the ARM7TDMI cannot run:\n  " + "\n  ".join(bad))
+
+
+def bl(site, target):
+    off = (target - (site + 8)) >> 2
+    if not -(1 << 23) <= off < (1 << 23):
+        sys.exit(f"{target:#x} is out of bl range from {site:#x}")
+    return 0xEB000000 | (off & 0xFFFFFF)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--stock", type=Path, help="Apple's Firmware-4.3.1.1, to check the hook sites against")
+    ap.add_argument("--out", type=Path, default=REPO / "build" / "core")
+    a = ap.parse_args()
+    out = a.out
+    out.mkdir(parents=True, exist_ok=True)
+
+    run(["clang", *CFLAGS, "-c", HERE / "core.c", "-o", out / "core.o"])
+    run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "hooks.S", "-o", out / "hooks.o"])
+    elf = out / "core.elf"
+    run(["ld.lld", "-T", HERE / "core.ld", "-L", HERE, "--gc-sections", "-Map", out / "core.map",
+         "-e", "hook_boot", "--undefined=hook_import", "--undefined=hook_event", "-o", elf,
+         out / "hooks.o", out / "core.o"])
+    syms = symbols(elf)
+    check_instructions(elf, syms)
+
+    blob_path = out / "core.bin"
+    run(["arm-none-eabi-objcopy", "-O", "binary", "-j", ".text", "-j", ".rodata", "-j", ".data", elf, blob_path])
+    # objcopy stops at the last loaded byte; the link's end includes the alignment after it.
+    blob = blob_path.read_bytes()
+    blob += bytes(syms["__image_end"] - BASE - len(blob))
+    if syms["__image_start"] != BASE or len(blob) != syms["__image_end"] - BASE:
+        sys.exit(f"the image is {len(blob):#x} bytes but the link says {syms['__image_end'] - BASE:#x}")
+
+    stock = None
+    if a.stock:
+        raw = a.stock.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != STOCK_SHA256:
+            sys.exit(f"{a.stock} is not Apple's Firmware-4.3.1.1")
+        stock = raw[STOCK_IMAGE_AT:STOCK_IMAGE_AT + STOCK_IMAGE_LEN]
+
+    writes = [{"image": "osos", "offset": f"{BASE:#x}", "data": blob.hex(), "expect": "new"}]
+    for site, expected, stub in HOOKS:
+        at = syms[f"{stub}_displaced"] - BASE
+        (displaced,) = struct.unpack_from("<I", blob, at)
+        if displaced != expected:
+            sys.exit(f"{stub} runs {displaced:#010x} in place of the {expected:#010x} it replaces at {site:#x}")
+        old = struct.pack("<I", expected)
+        if stock is not None and stock[site:site + 4] != old:
+            sys.exit(f"the stock binary does not hold {expected:#010x} at {site:#x}")
+        writes.append({
+            "image": "osos",
+            "offset": f"{site:#x}",
+            "data": struct.pack("<I", bl(site, syms[stub])).hex(),
+            "expect_sha256": hashlib.sha256(old).hexdigest(),
+        })
+
+    patch = {
+        "format": 1,
+        "name": "RainbOS core M1",
+        "description": "Safe-boot check, one file read and a heap report in RainbOS\\heap.txt (ticket 0033).",
+        "stock_sha256": STOCK_SHA256,
+        "writes": writes,
+    }
+    (out / "rainbos-core.json").write_text(json.dumps(patch, indent=2) + "\n")
+    end = syms["__bss_end"]
+    print(f"core: {len(blob)} bytes at {BASE:#x}..{BASE + len(blob):#x}, RAM to {end:#x} of 0x390000")
+    print(f"osos grows by {BASE + len(blob) - STOCK_IMAGE_LEN} bytes; hooks: "
+          + ", ".join(f"{site:#x} -> {stub} {syms[stub]:#x}" for site, _, stub in HOOKS))
+    print(f"wrote {out / 'rainbos-core.json'}")
+
+
+if __name__ == "__main__":
+    main()
