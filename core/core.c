@@ -61,6 +61,9 @@ static const char HELLO_PATH[] = "RainbOS\\hello.txt";
 static const char REPORT_PATH[] = "RainbOS\\heap.txt";
 static const char EXT_DIR[] = "RainbOS\\ext";
 static const char LOAD_PATH[] = "RainbOS\\load.txt";
+/* Each boot rewrites heap.txt and load.txt, so before it does, the logs of earlier boots move along a chain:
+ * heap1.txt holds the last boot's report, heap2.txt the one before, up to KEPT_BOOTS. */
+#define KEPT_BOOTS 4
 
 /* Code runs from the alias at 0; the core writes through the window at 0x10000000, where Apple keeps its data. */
 #define RAM_WINDOW 0x10000000u
@@ -746,6 +749,56 @@ static void load_extensions(void)
     apple_closedir(dir);
 }
 
+/* RainbOS\<stem><n>.txt, or RainbOS\<stem>.txt for 0. */
+static const char *kept_path(char *path, const char *stem, u32 n)
+{
+    u32 at = 0;
+    for (const char *p = "RainbOS\\"; *p;)
+        path[at++] = *p++;
+    for (const char *p = stem; *p;)
+        path[at++] = *p++;
+    if (n)
+        path[at++] = (char)('0' + n);
+    for (const char *p = ".txt"; *p;)
+        path[at++] = *p++;
+    path[at] = 0;
+    return path;
+}
+
+/* Copies a file of up to `size` bytes. A missing source leaves the destination as it is. */
+static void copy_file(const char *from, const char *to, char *buf, u32 size)
+{
+    int fd = apple_open(apple_current_volume(), from, OPEN_READ);
+    if (fd < 0)
+        return;
+    int n = apple_read(fd, buf, size);
+    apple_close(fd);
+    if (n < 0)
+        return;
+    fd = apple_open(apple_current_volume(), to, OPEN_WRITE);
+    if (fd < 0)
+        return;
+    apple_write(fd, buf, (u32)n);
+    apple_close(fd);
+}
+
+/* Moves the earlier boots' logs one step along the chain before this boot rewrites heap.txt and load.txt. A try
+ * at disk mode that boots the menus instead would otherwise replace the logs of the session before it. */
+static void keep_earlier_boots(void)
+{
+    static const char *const stems[] = {"heap", "load"};
+    char from[24], to[24];
+    if (external_power())
+        return;
+    char *buf = apple_alloc(REPORT_BYTES, 2);
+    if (!buf)
+        return;
+    for (u32 s = 0; s < 2; s++)
+        for (u32 n = KEPT_BOOTS; n > 0; n--)
+            copy_file(kept_path(from, stems[s], n - 1), kept_path(to, stems[s], n), buf, REPORT_BYTES);
+    apple_free(buf);
+}
+
 /* The database parse driver starts: the volume is mounted. Runs once a boot, though the driver runs again after
  * a sync. */
 void core_boot(void)
@@ -756,6 +809,7 @@ void core_boot(void)
     boot();
     load_extensions();
     sample("boot");
+    keep_earlier_boots();
     write_report();
     write_load_log();
 }

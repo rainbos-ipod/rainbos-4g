@@ -31,7 +31,7 @@ python3 core/test_e2e.py
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
 replaces, so the patch holds no Apple bytes. `--stock` also checks the hook sites against the stock binary. The
-core is about 10.5 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
+core is about 11 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
 `0x367800` on a player that still has Apple's layout.
 
 `build_ext.py` builds an extension folder into `build/ext/<name>.rbx`; see [Extensions](#extensions). Both
@@ -43,8 +43,12 @@ builders give the same bytes for the same sources and stock binary.
 marked API 2.0, one cut short and one whose header claims 2^30 relocations. The bad-site disk holds no hello, only
 a copy expecting another instruction at its site and one hooking its site twice. It boots the extension disk with
 and without Menu and Play held from reset, the bad-site disk, and the plain disk on battery and on USB power. Each
-run opens Settings, About and saves the screen. The test reads `heap.txt` and `load.txt` back off each disk with
-`testlib cat`, checks the About screen's Version row against the hash of the row hello draws, recorded from a
+of those runs opens Settings, About and saves the screen. A sixth run boots a disk holding hello and the
+[`research/0035-menu-function`](../research/0035-menu-function/) extension, chooses Music, Composers three times
+and runs on through two more ticks; a seventh boots the disk that run saved, as a missed try at disk mode would.
+The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after the seventh run, back off each disk with
+`testlib cat`, checks that the reports keep ticking after the presses, that `load.txt` holds the three
+`chosen` lines and that the next boot keeps both files whole, checks the About screen's Version row against the hash of the row hello draws, recorded from a
 run checked by eye, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
 and testlib; `paths.py` finds them and names the variables that override each path. A run takes about 10 s.
 
@@ -82,6 +86,13 @@ The core writes nothing on external power, GPIO C2 low for FireWire or D3 high f
 the volume mounted then. Apple's open with mode 2 creates or truncates the file. Every write rewrites the whole
 report, whose lines have a fixed width; once the report is full, each new sample replaces the last line.
 
+**Earlier boots.** Each boot rewrites `heap.txt` and `load.txt` at the parse driver. Before it does, on battery,
+the core copies `heap3.txt` to `heap4.txt`, `heap2.txt` to `heap3.txt`, `heap1.txt` to `heap2.txt` and
+`heap.txt` to `heap1.txt`, and `load.txt` along its own chain the same way. So `heap1.txt` and `load1.txt` hold
+the last boot's logs, and the four boots before this one survive. A missed try at disk mode boots the menus and
+would otherwise replace the logs of the session before it: on the player in ticket 0035, a few such tries left a
+report that stopped at its first tick and a `load.txt` with no `chosen` lines.
+
 ## The report
 
 ```text
@@ -97,7 +108,11 @@ event=tick ms=10111 free=1882144 used=26261948 allocs=8792 free_blocks=7 free_su
 
 `ms` is time since reset. `write_errors` counts failed writes of the report and `last_error` is the last
 error Apple's open or write returned; a failed write is tried again at the next tick. During playback of the
-one-second test tracks, opens failed now and then with -19 and -12 while the read-ahead cache held many files. `free_blocks`, `free_sum` and `largest` come from walking the free list; another task
+one-second test tracks, opens failed now and then with -19 and -12 while the read-ahead cache held many files.
+Playing a `testlib` library built without `--audio`, whose tracks have no files, makes every open in the
+emulator fail with -12 and take most of a second, Apple's own too and in stock 3.1.1 as well, so no report is
+written while it plays. A script that presses buttons faster than the menus draw, as one with no waits between
+presses does, can end up in Shuffle Songs that way. `free_blocks`, `free_sum` and `largest` come from walking the free list; another task
 can change it during the walk, so every pointer is checked and a walk that fails reports zeros. In the emulator
 the sum matches the free word exactly. `buttons` uses the wheel's bits: Select 1, Next 2, Previous 4, Play 8,
 Menu 0x10. `iram 0x4000601c` is the word the run-time findings tie to the heap's start, read when the parse
@@ -163,7 +178,7 @@ its own. [`research/0035-menu-function`](../research/0035-menu-function/) measur
 ## The load log
 
 `RainbOS\load.txt`, rewritten at the parse driver and at each report tick while it has new lines, on battery
-only, as `heap.txt` is:
+only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; see [Earlier boots](#where-it-runs).
 
 ```text
 RainbOS 4G loader, API 1.0

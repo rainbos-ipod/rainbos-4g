@@ -10,7 +10,9 @@ copy marked API 2.0, and two malformed copies: one cut short and one whose heade
 bad-site disk holds no hello, only a copy expecting another instruction at its site and a copy that hooks its
 site twice. The runs: the extension disk with and without Menu+Play held from reset, the bad-site disk, the plain
 disk, and the plain disk on USB power. Each run opens the About screen and saves it; the test reads
-RainbOS/heap.txt and RainbOS/load.txt back off each disk. Needs Apple's
+RainbOS/heap.txt and RainbOS/load.txt back off each disk. A sixth run boots a disk holding hello and the
+research/0035-menu-function extension, chooses Music, Composers three times and runs on through two more ticks; a
+seventh boots the disk it saved and checks that heap1.txt and load1.txt keep that session's logs. Needs Apple's
 Firmware-4.3.1.1, which is not in this repository, and built copies of rainbow-emu, the installer and testlib.
 paths.py finds them, through these variables:
 
@@ -45,6 +47,13 @@ RUN = ("wait 12s\npress select\nwait 1s\nturn 9\nwait 500ms\nturn 9\nwait 500ms\
 # Both start with the same 2 s, so that the screens they save can be compared.
 HELD = "down menu\ndown play\nwait 2s\nup menu\nup play\n" + RUN
 PLAIN = "wait 2s\n" + RUN
+# Choose English, then Music, highlight Composers and choose it 3 times, ending about 17 s after reset; then keep
+# running through the ticks at about 20 s and 30 s.
+MENU = ("wait 12s\npress select\nwait 1s\npress select\nwait 1s\n" + "turn 9\nwait 300ms\n" * 5 + "turn -9\nwait 300ms\n"
+        + "press select\nwait 1s\n" * 3 + "screenshot composers.png\nwait 15s\n")
+MENU_PRESSES_MS = 17_000
+# The next boot of the same disk, left until its first tick, as when a try at disk mode boots the menus instead.
+AGAIN = "wait 12s\n"
 # The container: API major at 4, hook count at 0x14, relocation count at 0x18, hooks of 36 bytes from 0x30, each
 # with its expected instruction at +28.
 API_MAJOR_AT = 4
@@ -99,6 +108,7 @@ class CoreInEmulator(unittest.TestCase):
         cls.build = run(sys.executable, HERE / "build.py", "--stock", STOCK)
         patch = REPO / "build/core/rainbos-core.json"
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, REPO / "extensions/hello")
+        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "research/0035-menu-function")
         hello = (REPO / "build/ext/hello.rbx").read_bytes()
         cls.stock_site = struct.unpack_from("<I", hello, FIRST_HOOK_EXPECT_AT)[0]
         api2 = bytearray(hello)
@@ -129,36 +139,46 @@ class CoreInEmulator(unittest.TestCase):
         run(TESTLIB, "--tracks", 100, "--add", f"RainbOS/hello.txt={WORK / 'hello.txt'}", "--out", disk)
         # testlib lists a folder by name, so the malformed copies come before hello and find its site free.
         disks = {"ext": ("big.rbx", "cut.rbx", "hello.rbx", "hello2.rbx", "api2.rbx"),
-                 "bad": ("badsite.rbx", "twice.rbx")}
+                 "bad": ("badsite.rbx", "twice.rbx"), "menu": ("hello.rbx", "menu.rbx")}
         for d, names in disks.items():
             run(TESTLIB, "--tracks", 100, "--add", f"RainbOS/hello.txt={WORK / 'hello.txt'}",
                 *(a for n in names for a in ("--add", f"RainbOS/ext/{n}={WORK / n}")), "--out", WORK / f"lib100-{d}.img")
         ext_disk, bad_disk = WORK / "lib100-ext.img", WORK / "lib100-bad.img"
 
-        cls.reports, cls.loads, cls.logs = {}, {}, {}
-        runs = {}
-        for name, script, power, disk in (("held", HELD, "battery", ext_disk), ("ext", PLAIN, "battery", ext_disk),
-                                          ("bad", PLAIN, "battery", bad_disk), ("plain", PLAIN, "battery", disk),
-                                          ("usb", PLAIN, "usb", disk)):
+        cls.reports, cls.loads, cls.logs, cls.files = {}, {}, {}, {}
+
+        def start(name, script, power, disk):
             (WORK / f"{name}.txt").write_text(script)
             out = WORK / name
             shutil.rmtree(out, ignore_errors=True)
             (WORK / f"{name}.img").unlink(missing_ok=True)
             out.mkdir()
-            runs[name] = subprocess.Popen(
+            return subprocess.Popen(
                 [str(EMU), "--firmware", str(area), "--disk", str(disk), "--board", "0x50013", "--quiet", "--power", power,
                  "--script", str(WORK / f"{name}.txt"), "--out", str(out), "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        for name, p in runs.items():
+
+        def finish(name, p):
             output = p.communicate()[0]
             log = WORK / name / "run.log"
             cls.logs[name] = output + (log.read_text() if log.exists() else "")
-            for path, into in (("RainbOS/heap.txt", cls.reports), ("RainbOS/load.txt", cls.loads)):
-                if not (WORK / f"{name}.img").exists():
-                    into[name] = None
-                    continue
-                r = subprocess.run([str(TESTLIB), "cat", str(WORK / f"{name}.img"), path], capture_output=True, text=True)
-                into[name] = r.stdout if r.returncode == 0 else None
+            for path in ("heap.txt", "load.txt", "heap1.txt", "load1.txt"):
+                text = None
+                if (WORK / f"{name}.img").exists():
+                    r = subprocess.run([str(TESTLIB), "cat", str(WORK / f"{name}.img"), f"RainbOS/{path}"],
+                                       capture_output=True, text=True)
+                    text = r.stdout if r.returncode == 0 else None
+                cls.files[name, path] = text
+            cls.reports[name], cls.loads[name] = cls.files[name, "heap.txt"], cls.files[name, "load.txt"]
+
+        runs = {name: start(name, script, power, disk) for name, script, power, disk in (
+            ("held", HELD, "battery", ext_disk), ("ext", PLAIN, "battery", ext_disk), ("bad", PLAIN, "battery", bad_disk),
+            ("plain", PLAIN, "battery", disk), ("usb", PLAIN, "usb", disk),
+            ("menu", MENU, "battery", WORK / "lib100-menu.img"))}
+        for name, p in runs.items():
+            finish(name, p)
+        if (WORK / "menu.img").exists():
+            finish("again", start("again", AGAIN, "battery", WORK / "menu.img"))
 
     def report(self, name):
         r = self.reports[name]
@@ -234,6 +254,22 @@ class CoreInEmulator(unittest.TestCase):
 
     def test_the_core_reads_the_file_through_apples_file_layer(self):
         self.assertIn('read RainbOS\\hello.txt: 14 bytes "hello, player."', self.report("plain"))
+
+    def test_after_the_menu_presses_the_reports_tick_and_the_next_boot_keeps_them(self):
+        def ticks_after_presses(report):
+            return [x for x in samples(report) if x["event"] == "tick" and int(x["ms"]) > MENU_PRESSES_MS]
+        chosen = "menu: Composers chosen, the extension function ran"
+        report, load = self.report("menu"), self.load("menu")
+        self.assertGreaterEqual(len(ticks_after_presses(report)), 2, report)
+        self.assertEqual(samples(report)[-1]["write_errors"], "0", report)
+        self.assertEqual(load.count(chosen), 3, load)
+        # A boot that a try at disk mode starts by mistake rewrites heap.txt and load.txt; the session before it
+        # stays in heap1.txt and load1.txt.
+        self.assertNotIn(chosen, self.load("again"))
+        for path in ("heap1.txt", "load1.txt"):
+            self.assertIsNotNone(self.files["again", path], f"no RainbOS/{path}\n{self.logs['again']}")
+        self.assertEqual(self.files["again", "load1.txt"], load)
+        self.assertEqual(self.files["again", "heap1.txt"], report)
 
     def test_the_report_samples_boot_import_and_ticks_with_plausible_values(self):
         report = self.report("plain")
