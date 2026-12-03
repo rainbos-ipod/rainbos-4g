@@ -2,7 +2,7 @@
 
 Builds raw iPod 4G disk images that hold a synthetic music library of any size, for stock RetailOS 3.1.1 in
 [rainbow-emu](../../../rainbow-emu) and on the player through a card reader. Ticket
-[0042](../../../rainbow-ipod-installer/issues/0042-test-library-generator-fat32-disk-images-with-a-music-database-of-any-size.md).
+[0042](../../../rainbow-ipod-installer/issues/initial-research/0042-test-library-generator-fat32-disk-images-with-a-music-database-of-any-size.md).
 
 Everything in an image is generated: the partition table, the FAT32 volume, the iTunesDB and the audio. No Apple
 bytes go in or come out, and the same options always produce the same bytes.
@@ -14,7 +14,13 @@ cargo build --release
 target/release/testlib --tracks 5000 --out lib5000.img
 target/release/testlib --tracks 100 --audio --audiobooks --out books.img --manifest books.txt
 target/release/testlib m4b --hours 28 --rate 44100 --channels 2 --out B28H44S.m4b
+target/release/testlib --tracks 100 --add RainbOS/hello.txt=hello.txt --out core.img
+target/release/testlib cat after.img RainbOS/heap.txt
 ```
+
+`--add` puts any file on the volume at a path, creating its folders. `cat` prints a file from a disk image's
+volume, matching names without regard to case, such as a file the firmware wrote in the emulator; it reads the
+volume with the `fatfs` crate. The core's end-to-end test uses both.
 
 It prints a manifest of what the firmware should show: songs, artists, albums, genres, composers, and each
 audiobook's sample count and `mdhd` version. `--help` lists every option.

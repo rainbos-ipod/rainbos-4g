@@ -5,6 +5,7 @@ use testlib::{library, mp4, ImageOptions};
 const USAGE: &str = "\
 usage: testlib --tracks <n> --out <disk.img> [options]
        testlib m4b --hours <h> --rate <hz> --channels <1|2> [--mdhd-v1] --out <file.m4b>
+       testlib cat <disk.img> <volume path>
 
 Builds a raw iPod 4G disk image: MBR, an empty firmware partition, and a FAT32 volume with an iTunesDB of <n>
 synthetic tracks. Prints what the firmware should show. Output depends only on the options.
@@ -18,8 +19,10 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
   --manifest <file>     also write the summary to <file>
   --db <file>           also write the iTunesDB on its own to <file>
+  --add <path>=<file>   also put <file> on the volume at <path>, such as RainbOS/hello.txt
 
-The m4b form writes one audiobook file on its own, for checking with a decoder.";
+The m4b form writes one audiobook file on its own, for checking with a decoder. The cat form prints a file from
+a disk image's volume, such as one the firmware wrote to in the emulator; names match without regard to case.";
 
 fn num(s: &str) -> Result<u64, String> {
     let r = match s.strip_prefix("0x") {
@@ -31,13 +34,16 @@ fn num(s: &str) -> Result<u64, String> {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("m4b") {
-        return m4b(&args[1..]);
+    match args.first().map(String::as_str) {
+        Some("m4b") => return m4b(&args[1..]),
+        Some("cat") => return cat(&args[1..]),
+        _ => {}
     }
     let mut opts = ImageOptions {
         library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false },
         cluster_bytes: 4096,
         volume_mib: 0,
+        files: Vec::new(),
     };
     let (mut out, mut manifest, mut db, mut tracks) = (None, None, None, None);
     let mut it = args.iter();
@@ -53,6 +59,12 @@ fn run() -> Result<(), String> {
             "--volume-mib" => opts.volume_mib = num(&val()?)?,
             "--manifest" => manifest = Some(PathBuf::from(val()?)),
             "--db" => db = Some(PathBuf::from(val()?)),
+            "--add" => {
+                let v = val()?;
+                let (path, file) = v.split_once('=').ok_or(format!("--add takes <path>=<file>, not {v}"))?;
+                let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+                opts.files.push((path.to_string(), bytes));
+            }
             "-h" | "--help" => return Err(String::new()),
             _ => return Err(format!("unknown option {a}")),
         }
@@ -73,6 +85,14 @@ fn run() -> Result<(), String> {
         std::fs::write(&d, &built.database).map_err(|e| format!("{}: {e}", d.display()))?;
     }
     Ok(())
+}
+
+fn cat(args: &[String]) -> Result<(), String> {
+    use std::io::Write;
+    let [img, path] = args else { return Err("cat takes a disk image and a volume path".into()) };
+    let disk = std::fs::read(img).map_err(|e| format!("{img}: {e}"))?;
+    let bytes = testlib::read_file(&disk, path)?;
+    std::io::stdout().write_all(&bytes).map_err(|e| e.to_string())
 }
 
 fn m4b(args: &[String]) -> Result<(), String> {

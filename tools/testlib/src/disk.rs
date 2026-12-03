@@ -14,8 +14,9 @@ pub const FIRMWARE_SECTORS: u64 = 80_262;
 /// MBR entry 1, FAT32, directly after the firmware partition.
 pub const VOLUME_START: u64 = FIRMWARE_START + FIRMWARE_SECTORS;
 
-/// The FAT32 volume: `iPod_Control` with `Music/F00` to `F49`, `iTunes/iTunesDB` and an empty `Device`.
-pub fn build_volume(lib: &Library, db: &[u8], cluster_bytes: u32, min_bytes: u64) -> Vec<u8> {
+/// The FAT32 volume: `iPod_Control` with `Music/F00` to `F49`, `iTunes/iTunesDB` and an empty `Device`, plus
+/// `extra` files, each a volume path with `/` between folders and its content.
+pub fn build_volume(lib: &Library, db: &[u8], extra: &[(String, Vec<u8>)], cluster_bytes: u32, min_bytes: u64) -> Vec<u8> {
     let mut root = Dir::root();
     let control = root.dir("iPod_Control");
     let music = control.dir("Music");
@@ -32,6 +33,12 @@ pub fn build_volume(lib: &Library, db: &[u8], cluster_bytes: u32, min_bytes: u64
     }
     control.dir("iTunes").file("iTunesDB", Content::Bytes(db));
     control.dir("Device");
+    for (path, bytes) in extra {
+        let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+        let name = parts.pop().expect("a file path names a file");
+        let dir = parts.into_iter().fold(&mut root, |d, p| d.dir(p));
+        dir.file(name, Content::Bytes(bytes));
+    }
     let format = Format {
         cluster_bytes,
         hidden_sectors: VOLUME_START as u32,
@@ -95,7 +102,7 @@ mod tests {
     fn the_volume_reads_back_through_the_partition_table() {
         let lib = library::build(&Options { tracks: 30, seed: 7, audio: true, audiobooks: false });
         let db = crate::itunesdb::build(&lib);
-        let vol = build_volume(&lib, &db, 4096, 0);
+        let vol = build_volume(&lib, &db, &[], 4096, 0);
         let disk = image(&vol);
 
         let entry = &disk[0x1ce..0x1de];
