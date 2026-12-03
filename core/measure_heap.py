@@ -6,22 +6,21 @@
 For each size it builds a library with audio, boots it on board 0x50013, and records free heap, the word at
 0x103ca088: when the database parse driver starts, when the importer exits, around the pool of 256 KiB blocks that
 0x31c9c fills after the import, on the main menu, and five seconds into Shuffle Songs. Prints a Markdown table.
-Paths come from the same variables as test_e2e.py; everything it writes goes under build/measure.
+Paths come from paths.py, as for test_e2e.py; everything it writes goes under build/measure.
 """
 
 import argparse
 import os
 import re
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
-HOME = Path.home()
-STOCK = Path(os.environ.get("RAINBOW_STOCK", HOME / "ipod-research/4g-mono/stock/Firmware-4.3.1.1"))
-EMU = Path(os.environ.get("RAINBOW_EMU", HOME / "code/rainbow-emu/target/release/rainbow-emu"))
-TESTLIB = REPO / "tools/testlib/target/release/testlib"
+sys.path.insert(0, str(HERE))
+from paths import EMU, REPO, STOCK, TESTLIB  # noqa: E402
+
 WORK = REPO / "build/measure"
 POOL_BLOCK = 0x40000
 

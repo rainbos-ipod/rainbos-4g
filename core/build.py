@@ -6,7 +6,7 @@
 Compiles core.c and hooks.S for the ARM7TDMI in ARM state with Apple's clang, links them at 0x356f20 with
 ld.lld, refuses any instruction the ARM7TDMI cannot run, and writes `rainbos-core.json`: the linked core appended
 to osos, and a `bl` into it at each hook site. Each hook site's write carries the SHA-256 of the stock instruction
-it replaces, so the patch never holds Apple's bytes. With --stock, the build also checks those instructions
+it replaces, which the installer checks before writing. With --stock, the build also checks those instructions
 against the stock binary itself.
 """
 
@@ -66,8 +66,9 @@ def run(cmd):
 
 
 def symbols(elf):
+    # --special-syms keeps the ARM mapping symbols, $a, $t and $d, which mark ARM code, Thumb code and data.
     out = {}
-    for line in run(["arm-none-eabi-nm", elf]).splitlines():
+    for line in run(["arm-none-eabi-nm", "--special-syms", elf]).splitlines():
         parts = line.split()
         if len(parts) == 3:
             out[parts[2]] = int(parts[0], 16)
@@ -80,16 +81,14 @@ def check_instructions(elf, syms):
     if thumb:
         sys.exit("the core contains Thumb code, which the firmware never switches to")
     bad = []
-    for line in run(["arm-none-eabi-objdump", "-d", "--no-show-raw-insn", elf]).splitlines():
-        m = re.match(r"^\s*([0-9a-f]+):\s+(\S+)", line)
+    for line in run(["arm-none-eabi-objdump", "-d", elf]).splitlines():
+        m = re.match(r"^\s*[0-9a-f]+:\s+([0-9a-f]{8})\s+(\S+)", line)
         if not m or m.group(2).startswith("."):
             continue
-        if not ARMV4T_RE.match(m.group(2)):
-            bad.append(line.strip())
-    raw = run(["arm-none-eabi-objdump", "-d", elf])
-    for line in raw.splitlines():
-        m = re.match(r"^\s*([0-9a-f]+):\s+([0-9a-f]{8})\s+nop", line)
-        if m and m.group(2) != "e1a00000":
+        word, mnemonic = m.groups()
+        # objdump calls both mov r0, r0 and ARMv6K's hint `nop`; only the first runs on the ARM7TDMI.
+        ok = word == "e1a00000" if mnemonic == "nop" else ARMV4T_RE.match(mnemonic)
+        if not ok:
             bad.append(line.strip())
     if bad:
         sys.exit("the core uses instructions the ARM7TDMI cannot run:\n  " + "\n  ".join(bad))

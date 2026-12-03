@@ -32,8 +32,8 @@ core is about 4.4 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the i
 `test_e2e.py` builds the core, builds a firmware area with it through `rainbow-installer build`, and boots it in
 `rainbow-emu` on a 100-track `testlib` disk that holds `RainbOS/hello.txt`: once with Menu and Play held from
 reset, once without, and once on USB power. It reads the report back off each disk with `testlib cat`. It needs
-Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer and testlib; the
-docstring names the variables that point at them. A run takes about 20 s.
+Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer and testlib;
+`paths.py` finds them and names the variables that override each path. A run takes about 20 s.
 
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
 that matters. The results are in the installer repository's
@@ -59,8 +59,8 @@ where `lr` is free and the replaced instruction does not depend on where it runs
 
 All three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
 first version wrote from the watchdog task, which wakes every 10 s; there each open took seconds and each write
-failed with -13, so the file layer belongs to the interface task. `core_event` also refuses to write from any task
-whose stack is more than 64 KiB from the one `core_boot` ran on.
+failed with -13, so the file layer belongs to the interface task. `core_event` does nothing until `core_boot` has run,
+and nothing from any task whose stack is more than 64 KiB from the one `core_boot` ran on.
 
 The core writes nothing on external power, GPIO C2 low for FireWire or D3 high for USB, because a host may have
 the volume mounted then. Apple's open with mode 2 creates or truncates the file. Every write rewrites the whole
@@ -71,6 +71,7 @@ report, whose lines have a fixed width; once the report is full, each new sample
 ```text
 RainbOS 4G core M1 heap report, format 1
 safe boot: not held (buttons 0x0, Menu+Play, read at parse)
+iram 0x4000601c: 0x...
 power: battery (gpio c 0x4, d 0x0)
 read RainbOS\hello.txt: 14 bytes "hello, player."
 event=boot ms=127 free=27247000 used=879720 allocs=1172 free_blocks=1 free_sum=27247000 largest=27247000 write_errors=0 last_error=0 regions=2 0x103ca0a4+0x3bf4 0x10530d24+0x1acf2d4
@@ -83,4 +84,6 @@ error Apple's open or write returned; a failed write is tried again at the next 
 one-second test tracks, opens failed now and then with -19 and -12 while the read-ahead cache held many files. `free_blocks`, `free_sum` and `largest` come from walking the free list; another task
 can change it during the walk, so every pointer is checked and a walk that fails reports zeros. In the emulator
 the sum matches the free word exactly. `buttons` uses the wheel's bits: Select 1, Next 2, Previous 4, Play 8,
-Menu 0x10. If the parse driver never runs, the first tick writes the header, marked `read at first tick`.
+Menu 0x10. `iram 0x4000601c` is the word the run-time findings tie to the heap's start, read when the parse
+driver starts. The report needs the parse driver: it identifies the interface task, and without it the core
+writes nothing.

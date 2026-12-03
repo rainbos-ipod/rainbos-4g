@@ -6,7 +6,8 @@
 Builds the core, builds a firmware area with it through the installer's command line, boots that area in
 rainbow-emu on a 100-track testlib disk holding RainbOS/hello.txt, once with Menu+Play held from reset, once
 without and once on USB power, and reads RainbOS/heap.txt back off each disk. Needs Apple's Firmware-4.3.1.1, which is not in this
-repository, and built copies of rainbow-emu, the installer and testlib. Paths come from these variables:
+repository, and built copies of rainbow-emu, the installer and testlib. paths.py finds them, through these
+variables:
 
     RAINBOW_STOCK      Firmware-4.3.1.1 (default ~/ipod-research/4g-mono/stock/Firmware-4.3.1.1)
     RAINBOW_EMU        rainbow-emu (default ~/code/rainbow-emu/target/release/rainbow-emu)
@@ -15,7 +16,6 @@ repository, and built copies of rainbow-emu, the installer and testlib. Paths co
 Everything it writes goes under build/e2e.
 """
 
-import os
 import re
 import subprocess
 import sys
@@ -23,13 +23,9 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
-HOME = Path.home()
-STOCK = Path(os.environ.get("RAINBOW_STOCK", HOME / "ipod-research/4g-mono/stock/Firmware-4.3.1.1"))
-EMU = Path(os.environ.get("RAINBOW_EMU", HOME / "code/rainbow-emu/target/release/rainbow-emu"))
-INSTALLER = Path(os.environ.get(
-    "RAINBOW_INSTALLER", HOME / "code/rainbow-ipod-installer/src-tauri/target/release/rainbow-installer"))
-TESTLIB = REPO / "tools/testlib/target/release/testlib"
+sys.path.insert(0, str(HERE))
+from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+
 WORK = REPO / "build/e2e"
 # The development player's firmware partition, 80,262 sectors.
 AREA_BYTES = 80_262 * 512
@@ -103,7 +99,7 @@ class CoreInEmulator(unittest.TestCase):
         self.assertIn("RainbOS core M1", self.installer)
         self.assertIn("aupd moves at 0x367800", self.installer)
 
-    def test_both_runs_finish_their_scripts(self):
+    def test_all_three_runs_finish_their_scripts(self):
         for name, log in self.logs.items():
             self.assertIn("end of script", log, name)
 
@@ -120,6 +116,7 @@ class CoreInEmulator(unittest.TestCase):
     def test_the_report_samples_boot_import_and_ticks_with_plausible_values(self):
         report = self.report("plain")
         self.assertIn("power: battery", report)
+        self.assertRegex(report, r"iram 0x4000601c: 0x[0-9a-f]+\n")
         s = samples(report)
         events = [x["event"] for x in s]
         self.assertEqual(events[:2], ["boot", "import"], report)

@@ -36,6 +36,8 @@ extern int apple_close(int fd);
 #define SAFE_BOOT_COMBO (BUTTON_MENU | BUTTON_PLAY)
 
 #define USEC_TIMER 0x60005010
+/* A word in fast RAM that the run-time findings tie to the heap's start; the boot loader leaves it. */
+#define IRAM_601C 0x4000601c
 /* GPIO C2 is low on FireWire power, GPIO D3 high on USB power, as Rockbox reads them on the 4G. */
 #define GPIOC_INPUT 0x6000d038
 #define GPIOD_INPUT 0x6000d03c
@@ -72,7 +74,7 @@ static struct {
     int last_error;
     u32 last_us;
     u32 wraps;
-} s;
+} state;
 static char report[REPORT_BYTES];
 static char line[LINE];
 static u32 line_len;
@@ -162,12 +164,12 @@ static void end_line(int pad)
         while (line_len < LINE - 1)
             line[line_len++] = ' ';
     line[line_len++] = '\n';
-    if (s.len + line_len > REPORT_BYTES)
-        s.len = s.len - LINE >= s.header_len ? s.len - LINE : s.header_len;
+    if (state.len + line_len > REPORT_BYTES)
+        state.len = state.len - LINE >= state.header_len ? state.len - LINE : state.header_len;
     for (u32 i = 0; i < line_len; i++)
-        report[s.len++] = line[i];
+        report[state.len++] = line[i];
     line_len = 0;
-    s.dirty = 1;
+    state.dirty = 1;
 }
 
 /* Milliseconds since reset. The microsecond timer wraps every 71.6 minutes; the interface task calls this several
@@ -175,16 +177,16 @@ static void end_line(int pad)
 static u32 uptime_ms(void)
 {
     u32 us = REG32(USEC_TIMER), ms = 0;
-    if (us < s.last_us)
-        s.wraps++;
-    s.last_us = us;
+    if (us < state.last_us)
+        state.wraps++;
+    state.last_us = us;
     /* No divide instruction on the ARM7TDMI, and no runtime to call. */
     for (int b = 22; b >= 0; b--)
         if (us >= 1000u << b) {
             us -= 1000u << b;
             ms += 1u << b;
         }
-    return s.wraps * 4294967u + ms;
+    return state.wraps * 4294967u + ms;
 }
 
 static int external_power(void)
@@ -239,11 +241,11 @@ static void sample(const char *event)
     put_kv("free_blocks=", blocks);
     put_kv("free_sum=", sum);
     put_kv("largest=", largest);
-    put_kv("write_errors=", s.write_errors);
+    put_kv("write_errors=", state.write_errors);
     put("last_error=");
-    if (s.last_error < 0)
+    if (state.last_error < 0)
         put_char('-');
-    put_dec(s.last_error < 0 ? -(u32)s.last_error : (u32)s.last_error);
+    put_dec(state.last_error < 0 ? -(u32)state.last_error : (u32)state.last_error);
     put_char(' ');
     u32 n_regions = REG32(HEAP_REGIONS);
     put_kv("regions=", n_regions);
@@ -258,20 +260,20 @@ static void sample(const char *event)
 
 static void write_report(void)
 {
-    if (!s.dirty || external_power())
+    if (!state.dirty || external_power())
         return;
     int fd = apple_open(apple_current_volume(), REPORT_PATH, OPEN_WRITE);
     if (fd < 0) {
-        s.write_errors++;
-        s.last_error = fd;
+        state.write_errors++;
+        state.last_error = fd;
         return;
     }
-    int n = apple_write(fd, report, s.len);
-    if (n == (int)s.len) {
-        s.dirty = 0;
+    int n = apple_write(fd, report, state.len);
+    if (n == (int)state.len) {
+        state.dirty = 0;
     } else {
-        s.write_errors++;
-        s.last_error = n;
+        state.write_errors++;
+        state.last_error = n;
     }
     apple_close(fd);
 }
@@ -312,19 +314,20 @@ static u32 stack_here(void)
     return sp;
 }
 
-static void boot(const char *when)
+static void boot(void)
 {
     u32 buttons = REG32(BUTTONS) & 0x1f;
-    s.booted = 1;
-    s.task_sp = stack_here();
+    state.booted = 1;
+    state.task_sp = stack_here();
     put("RainbOS 4G core M1 heap report, format 1");
     end_line(0);
     put((buttons & SAFE_BOOT_COMBO) == SAFE_BOOT_COMBO ? "safe boot: held" : "safe boot: not held");
     put(" (buttons ");
     put_hex(buttons);
-    put(", Menu+Play, read at ");
-    put(when);
-    put(")");
+    put(", Menu+Play, read at parse)");
+    end_line(0);
+    put("iram 0x4000601c: ");
+    put_hex(REG32(IRAM_601C));
     end_line(0);
     put("power: ");
     put(external_power() ? "external" : "battery");
@@ -335,7 +338,7 @@ static void boot(const char *when)
     put(")");
     end_line(0);
     read_hello();
-    s.header_len = s.len;
+    state.header_len = state.len;
 }
 
 /* The database parse driver starts: the volume is mounted. Runs once a boot, though the driver runs again after
@@ -343,9 +346,9 @@ static void boot(const char *when)
 void core_boot(void)
 {
     init();
-    if (s.booted)
+    if (state.booted)
         return;
-    boot("parse");
+    boot();
     sample("boot");
     write_report();
 }
@@ -353,29 +356,30 @@ void core_boot(void)
 void core_import(void)
 {
     init();
-    if (s.imported)
+    if (state.imported)
         return;
-    s.imported = 1;
+    state.imported = 1;
     sample("import");
 }
 
-/* Every event the interface task receives. Samples and writes every TICK_MS. If the parse driver never ran, the
- * first tick does the boot work, late. */
+/* Every event the interface task receives. Samples and writes every TICK_MS, only from the task whose stack the
+ * parse driver ran on: without that reference there is no way to tell this task from another, so if the parse
+ * driver never ran, nothing is written. */
 void core_event(void)
 {
     init();
-    u32 now = uptime_ms();
-    if (now - s.last_tick_ms < TICK_MS)
+    if (!state.booted)
         return;
-    if (!s.booted)
-        boot("first tick");
     u32 sp = stack_here();
-    if (sp > s.task_sp + SAME_TASK_BYTES || sp + SAME_TASK_BYTES < s.task_sp)
+    if (sp > state.task_sp + SAME_TASK_BYTES || sp + SAME_TASK_BYTES < state.task_sp)
         return;
-    s.last_tick_ms = now;
-    s.ticks++;
-    if (s.ticks <= TICKS_EARLY || ++s.countdown == TICKS_LATER) {
-        s.countdown = 0;
+    u32 now = uptime_ms();
+    if (now - state.last_tick_ms < TICK_MS)
+        return;
+    state.last_tick_ms = now;
+    state.ticks++;
+    if (state.ticks <= TICKS_EARLY || ++state.countdown == TICKS_LATER) {
+        state.countdown = 0;
         sample("tick");
     }
     write_report();
