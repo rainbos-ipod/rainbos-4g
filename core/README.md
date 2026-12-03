@@ -31,7 +31,7 @@ python3 core/test_e2e.py
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
 replaces, so the patch holds no Apple bytes. `--stock` also checks the hook sites against the stock binary. The
-core is about 9.4 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
+core is about 10.5 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
 `0x367800` on a player that still has Apple's layout.
 
 `build_ext.py` builds an extension folder into `build/ext/<name>.rbx`; see [Extensions](#extensions). Both
