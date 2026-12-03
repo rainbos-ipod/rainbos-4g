@@ -21,5 +21,50 @@ apple_free           = 0xd9a50; /* (block) */
 apple_new_function   = 0x12e894; /* (0, C entry, nargs, flags, scope, tagged ID) -> a function object or 0 */
 apple_store_ref      = 0xe7658;  /* (slot, value): stores a VM value, releasing the old one and retaining the new */
 
+/* The script engine's globals, and calling bytecode from C. The word at 0x1041bab4 holds the scope. */
+apple_find_global    = 0x94bd0;  /* (scope, tagged ID, &slot): slot holds nil first and gets the global with a
+                                    reference the caller releases; a native's C object is at [slot + 0x2c] with
+                                    bit 0 set */
+apple_call           = 0x12e068; /* (scope, [function + 0x34], nargs, argv, &result) runs a script function */
+
+/* Natives of the screen controller G[0x99d], the list G[0x99e] and the browse object G[0x9ad], called with their
+ * C object as this. Keys are a group and a code: (3, 0x6e) is Menu and (3, 0x6f) a click on a row. Handlers are
+ * tagged function IDs. */
+apple_title_save     = 0x1ba10;  /* (controller, element) */
+apple_title          = 0x1b848;  /* (controller, element, string ID, provider) sets the next screen's title */
+apple_clear_key      = 0x1b9e0;  /* (controller, group, code) */
+apple_on_key         = 0x1b964;  /* (controller, group, code, handler) */
+apple_on_enter       = 0x1b924;  /* (controller, handler) */
+apple_on_return      = 0x1ba9c;  /* (controller, handler) */
+apple_list_header    = 0x1bad8;  /* (list, view) shows the header view above a list */
+apple_artists_count  = 0xe0498;  /* (browse): member 0xfc, sets the Artists list's row count from its table */
+apple_browse_mode    = 0xe2dac;  /* (browse, 1): the browse object's member 0xfb, as Artists' on-enter calls it */
+
+/* The music database. The manager holds the database at +0xa70, and the database its string pools, the artists'
+ * at +0xdc. Strings are UTF-16, and a pool hands one out as a count of units followed by the units. */
+apple_read_string_element = 0xb8880; /* (stream, 1, kind, pool, &slot): reads an mhod string into the pool and
+                                        writes its index to slot */
+apple_pool_text      = 0x76c90;  /* (pool, index, buf): buf[0] the length, then up to 255 units */
+apple_hold_pools     = 0x98b48;  /* (database), before reading pools, as Apple's table builder does */
+apple_release_pools  = 0xdfa74;  /* (database), after */
+apple_browse_list    = 0x6bdac;  /* (manager) -> the list the browse screens are showing */
+apple_browse_node    = 0x6e4ac;  /* (list, order, 0, i) -> the list's i-th node in sort order, or 0; the track's
+                                    record is at node + 0x20 */
+apple_browse_keep    = 0x4e028;  /* (manager, node) -> nonzero if the node counts, loading it if need be */
+apple_record_artist  = 0x78604;  /* (record, &text, &units): the record's artist from the artists' pool, reading
+                                    only the database at [record] and the pool index at [record + 0x28] */
+
 /* Named hook sites, each the address of one instruction that a hook replaces. */
 site_about_version   = 0x766c4; /* the About screen's version text has just been formatted at sp + 4 */
+site_parse_start     = 0xd31b4; /* the database parse driver's first instruction; r0 is the manager */
+site_import_skip     = 0xb6ec4; /* the importer is about to seek past an element it does not read: its header
+                                   length at sp + 0x410, its length at sp + 0x414, its kind at sp + 0x418; the
+                                   stream in r6, the record in r4, the artist pool at [sp + 0x5c0] */
+site_resource_found  = 0x755d8; /* the resource lookup's exit: type in r5, ID in r6, the result at sp + 4, 0 if
+                                   none was found */
+site_artist_row_name = 0x6e60c; /* (manager, row, buf): the Artists table's row to its name */
+site_artist_count    = 0x71598; /* the Artists table's count is read from [r4 + 0xa90], r4 the manager */
+site_artist_choose   = 0xc55b0; /* choosing an Artists row checks it against the count in r0; r4 the manager */
+site_keep_artist     = 0x4e0c8; /* the browse keep test has read the track's artist to compare with the chosen
+                                   artist at manager + 0x270: the text at [sp + 8], its length in units at
+                                   [sp + 4]; r5 the manager, r4 the node */

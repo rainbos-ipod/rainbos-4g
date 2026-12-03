@@ -75,19 +75,25 @@ def run(*cmd):
     return r.stdout
 
 
-def version_row(png):
-    """The SHA-256 of the About screen's Version row in one of rainbow-emu's greyscale, uncompressed PNGs."""
-    at, idat, width = 8, b"", 0
+def screen_rows(png, rows=None):
+    """The SHA-256 of the pixels of some rows, or all of them, of one of rainbow-emu's greyscale PNGs."""
+    at, idat, width, height = 8, b"", 0, 0
     while at < len(png):
         (n,) = struct.unpack_from(">I", png, at)
         kind, body = png[at + 4:at + 8], png[at + 8:at + 8 + n]
         if kind == b"IHDR":
-            (width,) = struct.unpack_from(">I", body)
+            width, height = struct.unpack_from(">II", body)
         elif kind == b"IDAT":
             idat += body
         at += 12 + n
     raw = zlib.decompress(idat)
-    return hashlib.sha256(b"".join(raw[y * (width + 1) + 1:(y + 1) * (width + 1)] for y in VERSION_ROWS)).hexdigest()
+    rows = range(height) if rows is None else rows
+    return hashlib.sha256(b"".join(raw[y * (width + 1) + 1:(y + 1) * (width + 1)] for y in rows)).hexdigest()
+
+
+def version_row(png):
+    """The SHA-256 of the About screen's Version row."""
+    return screen_rows(png, VERSION_ROWS)
 
 
 def samples(report):

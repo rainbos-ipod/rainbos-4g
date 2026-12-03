@@ -53,7 +53,8 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 - [`sdk/`](sdk/): the extension interface: `rainbos.h`, the API, and `apple.ld`, the symbol file of Apple's
   functions and the named hook sites.
 - [`extensions/`](extensions/): the project's extensions. `hello` shows "RainbOS" as the version on the About
-  screen.
+  screen. `album-artists` adds Album Artists to the Music menu, which lists the library by the album artist tag,
+  with its own end-to-end test.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.
