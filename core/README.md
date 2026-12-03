@@ -7,7 +7,7 @@ adds the extension loader, the hook framework and the RainbOS API. The core does
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
-  resets the player and Select+Play enters disk mode, so the combination collides with neither. When they are
+  resets the player and Select+Play enters disk mode, so the combination collides with neither. On the player, Menu+Play must be down a split second before the Apple logo shows, or the check misses it. When they are
   held, the loader loads nothing.
 - **Extension loader.** It loads every `.rbx` file in `RainbOS\ext\` and logs what it loaded or refused to
   `RainbOS\load.txt`. See [Extensions](#extensions).
