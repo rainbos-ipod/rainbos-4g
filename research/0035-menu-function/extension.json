@@ -1,0 +1,4 @@
+{
+  "name": "menu",
+  "sources": ["menu.c"]
+}

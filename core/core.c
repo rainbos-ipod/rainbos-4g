@@ -1,7 +1,11 @@
-/* RainbOS 4G core, milestone M1: the safe-boot check, one file read through Apple's file layer, and a heap report
- * written to the data volume. Ticket 0033 in the installer repository. */
+/* RainbOS 4G core. Milestone M1, ticket 0033 in the installer repository: the safe-boot check, one file read
+ * through Apple's file layer, and a heap report written to the data volume. Milestone M2, ticket 0035: the
+ * extension loader, the hook framework and the RainbOS API. */
+
+#include "rainbos.h"
 
 typedef unsigned int u32;
+typedef unsigned short u16;
 typedef unsigned char u8;
 
 #define REG32(a) (*(volatile u32 *)(a))
@@ -12,6 +16,17 @@ extern int apple_open(void *vol, const char *path, int mode);
 extern int apple_read(int fd, void *buf, u32 len);
 extern int apple_write(int fd, const void *buf, u32 len);
 extern int apple_close(int fd);
+extern int apple_opendir(void *vol, const char *path, int a, int b, int c);
+extern int apple_readdir(int dir, char *buf, u32 chars);
+extern int apple_closedir(int dir);
+extern void *apple_alloc(u32 bytes, int how);
+extern void apple_free(void *block);
+extern u32 *apple_new_function(u32 parent, rainbos_function entry, u32 nargs, u32 flags, u32 scope, u32 tagged_id);
+
+/* hooks.S */
+extern void core_sync_code(void);
+extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displaced[], ext_trampoline_return[],
+    ext_trampoline_handler[];
 
 #define OPEN_READ 1
 #define OPEN_WRITE 2
@@ -44,6 +59,29 @@ extern int apple_close(int fd);
 
 static const char HELLO_PATH[] = "RainbOS\\hello.txt";
 static const char REPORT_PATH[] = "RainbOS\\heap.txt";
+static const char EXT_DIR[] = "RainbOS\\ext";
+static const char LOAD_PATH[] = "RainbOS\\load.txt";
+
+/* Code runs from the alias at 0; the core writes through the window at 0x10000000, where Apple keeps its data. */
+#define RAM_WINDOW 0x10000000u
+#define ALIAS(p) ((u32)(p) & ~RAM_WINDOW)
+#define WORD_AT(offset) ((volatile u32 *)((offset) | RAM_WINDOW))
+
+/* The script engine's global scope. A function object whose C entry, +0x38, has flag 0x08 clear at +0x42 is
+ * called as fn(receiver, nargs, argv, result). */
+#define GLOBAL_SCOPE (*(volatile u32 *)0x1041bab4)
+#define TAG_ID(id) (((u32)(id) << 2) | 2)
+/* Extension functions take global IDs from here, above Apple's last, 0x9e7. */
+#define FIRST_EXT_ID 0x1000
+#define MAX_FUNCTIONS 64
+
+/* The container core/build_ext.py writes. */
+#define RBX_MAGIC 0x31584252u
+#define RBX_HEADER_BYTES 0x30
+#define RBX_HOOK_BYTES 36
+#define RBX_SITE_NAME 24
+#define MAX_FILE_BYTES 0x100000
+#define LOG_BYTES 4096
 
 #define LINE 200
 #define REPORT_BYTES (LINE * 72)
@@ -74,10 +112,17 @@ static struct {
     int last_error;
     u32 last_us;
     u32 wraps;
+    u32 safe_boot;
 } state;
 static char report[REPORT_BYTES];
 static char line[LINE];
 static u32 line_len;
+
+static rainbos_function functions[MAX_FUNCTIONS];
+static u32 n_functions;
+static char load_log[LOG_BYTES];
+static u32 load_len;
+static u32 load_dirty;
 
 /* clang may turn loops into calls to these, and there is no C library. */
 void *memset(void *d, int c, unsigned n)
@@ -318,10 +363,11 @@ static void boot(void)
 {
     u32 buttons = REG32(BUTTONS) & 0x1f;
     state.booted = 1;
+    state.safe_boot = (buttons & SAFE_BOOT_COMBO) == SAFE_BOOT_COMBO;
     state.task_sp = stack_here();
-    put("RainbOS 4G core M1 heap report, format 1");
+    put("RainbOS 4G core heap report, format 1");
     end_line(0);
-    put((buttons & SAFE_BOOT_COMBO) == SAFE_BOOT_COMBO ? "safe boot: held" : "safe boot: not held");
+    put(state.safe_boot ? "safe boot: held" : "safe boot: not held");
     put(" (buttons ");
     put_hex(buttons);
     put(", Menu+Play, read at parse)");
@@ -341,6 +387,276 @@ static void boot(void)
     state.header_len = state.len;
 }
 
+/* The load log, RainbOS\load.txt: what the loader loaded or refused, and what extensions log. */
+static void log_text(const char *t)
+{
+    while (*t && load_len < LOG_BYTES - 1)
+        load_log[load_len++] = *t++;
+    load_dirty = 1;
+}
+
+static void end_log(void)
+{
+    line[line_len < LINE ? line_len : LINE - 1] = 0;
+    log_text(line);
+    log_text("\n");
+    line_len = 0;
+}
+
+static void write_load_log(void)
+{
+    if (!load_dirty || external_power())
+        return;
+    int fd = apple_open(apple_current_volume(), LOAD_PATH, OPEN_WRITE);
+    if (fd < 0)
+        return;
+    if (apple_write(fd, load_log, load_len) == (int)load_len)
+        load_dirty = 0;
+    apple_close(fd);
+}
+
+static void api_log(const char *text)
+{
+    log_text(text);
+    log_text("\n");
+}
+
+static unsigned api_register_function(rainbos_function fn)
+{
+    if (n_functions == MAX_FUNCTIONS)
+        return 0;
+    functions[n_functions] = fn;
+    return FIRST_EXT_ID + n_functions++;
+}
+
+static int api_patch_word(u32 offset, u32 expect, u32 value)
+{
+    volatile u32 *w = WORD_AT(offset);
+    if (*w != expect) {
+        put("refuse patch at ");
+        put_hex(offset);
+        put(": holds ");
+        put_hex(*w);
+        put(", not ");
+        put_hex(expect);
+        end_log();
+        return -1;
+    }
+    *w = value;
+    core_sync_code();
+    return 0;
+}
+
+static const struct rainbos_api api = {
+    RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
+};
+
+/* Called from hook_lookup for every global ID the script engine does not know. Apple builds a new function object
+ * on every lookup of its own functions, and the caller releases it, so this builds one per lookup too, with the
+ * constructor Apple's lookup uses for its native functions (0x94978). The script engine looks globals up from early
+ * in boot, before the parse driver, so this may be the first hook to run. */
+u32 core_function_object(u32 id)
+{
+    init();
+    u32 n = id - FIRST_EXT_ID;
+    if (n >= n_functions)
+        return 0;
+    return (u32)apple_new_function(0, functions[n], 0, 0, GLOBAL_SCOPE, TAG_ID(id));
+}
+
+struct rbx_header {
+    u32 magic;
+    u16 major, minor;
+    u32 image, bss, init, n_hooks, n_relocs;
+    char name[20];
+};
+
+struct rbx_hook {
+    char site[RBX_SITE_NAME];
+    u32 address, expect, handler;
+};
+
+static void put_site(const struct rbx_hook *h)
+{
+    char site[RBX_SITE_NAME + 1];
+    memcpy(site, h->site, RBX_SITE_NAME);
+    site[RBX_SITE_NAME] = 0;
+    put(site);
+    put(" at ");
+    put_hex(h->address);
+}
+
+static void refuse(const char *name, const char *why)
+{
+    put("refuse ");
+    put(name);
+    put(": ");
+    put(why);
+}
+
+/* Loads one container: checks its API version and that every hook site holds the instruction it expects, copies
+ * the image into the heap and relocates it, builds a trampoline for each hook, calls the extension's init, and
+ * then points each site at its trampoline. A refused extension changes nothing. */
+static void load_extension(const char *name)
+{
+    static char path[sizeof EXT_DIR + 200];
+    struct rbx_header h;
+    u32 n = 0;
+    for (const char *p = EXT_DIR; *p;)
+        path[n++] = *p++;
+    path[n++] = '\\';
+    for (const char *p = name; *p && n < sizeof path - 1;)
+        path[n++] = *p++;
+    path[n] = 0;
+
+    int fd = apple_open(apple_current_volume(), path, OPEN_READ);
+    if (fd < 0) {
+        refuse(name, "open error ");
+        put_dec(-fd);
+        end_log();
+        return;
+    }
+    if (apple_read(fd, &h, sizeof h) != (int)sizeof h || h.magic != RBX_MAGIC) {
+        apple_close(fd);
+        refuse(name, "not a RainbOS extension");
+        end_log();
+        return;
+    }
+    if (h.major != RAINBOS_API_MAJOR || h.minor > RAINBOS_API_MINOR) {
+        apple_close(fd);
+        refuse(name, "built for API ");
+        put_dec(h.major);
+        put_char('.');
+        put_dec(h.minor);
+        put(", the core has ");
+        put_dec(RAINBOS_API_MAJOR);
+        put_char('.');
+        put_dec(RAINBOS_API_MINOR);
+        end_log();
+        return;
+    }
+    u32 rest = h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4 + h.image;
+    u8 *file = rest <= MAX_FILE_BYTES ? apple_alloc(rest, 2) : 0;
+    int got = file ? apple_read(fd, file, rest) : 0;
+    apple_close(fd);
+    if (got != (int)rest) {
+        apple_free(file);
+        refuse(name, "cannot read ");
+        put_dec(rest);
+        put(" bytes");
+        end_log();
+        return;
+    }
+    const struct rbx_hook *hooks = (const struct rbx_hook *)file;
+    const u32 *relocs = (const u32 *)(file + h.n_hooks * RBX_HOOK_BYTES);
+    const u8 *image = file + h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4;
+    for (u32 i = 0; i < h.n_hooks; i++) {
+        u32 now = *WORD_AT(hooks[i].address);
+        if (now != hooks[i].expect) {
+            apple_free(file);
+            refuse(name, "");
+            put_site(&hooks[i]);
+            put(" holds ");
+            put_hex(now);
+            put(", not ");
+            put_hex(hooks[i].expect);
+            end_log();
+            return;
+        }
+    }
+
+    u32 tramp_words = (u32)(ext_trampoline_end - ext_trampoline);
+    u32 bytes = h.image + h.bss + h.n_hooks * tramp_words * 4;
+    u8 *block = apple_alloc(bytes, 2);
+    if (!block) {
+        apple_free(file);
+        refuse(name, "out of memory for ");
+        put_dec(bytes);
+        put(" bytes");
+        end_log();
+        return;
+    }
+    u32 base = ALIAS(block);
+    memcpy(block, image, h.image);
+    memset(block + h.image, 0, h.bss);
+    for (u32 i = 0; i < h.n_relocs; i++)
+        *(u32 *)(block + relocs[i]) += base;
+    u32 *tramps = (u32 *)(block + h.image + h.bss);
+    for (u32 i = 0; i < h.n_hooks; i++) {
+        u32 *t = tramps + i * tramp_words;
+        memcpy(t, ext_trampoline, tramp_words * 4);
+        t[ext_trampoline_displaced - ext_trampoline] = hooks[i].expect;
+        t[ext_trampoline_return - ext_trampoline] = hooks[i].address + 4;
+        t[ext_trampoline_handler - ext_trampoline] = base + hooks[i].handler;
+    }
+    put("load ");
+    put(name);
+    put(": API ");
+    put_dec(h.major);
+    put_char('.');
+    put_dec(h.minor);
+    put(", ");
+    put_dec(h.n_hooks);
+    put(h.n_hooks == 1 ? " hook, " : " hooks, ");
+    put_dec(bytes);
+    put(" bytes at ");
+    put_hex((u32)block);
+    end_log();
+
+    core_sync_code();
+    ((void (*)(const struct rainbos_api *))(base + h.init))(&api);
+    for (u32 i = 0; i < h.n_hooks; i++) {
+        u32 site = hooks[i].address, tramp = ALIAS(tramps + i * tramp_words);
+        *WORD_AT(site) = 0xea000000 | (((tramp - (site + 8)) >> 2) & 0xffffff);
+        put("hook ");
+        put_site(&hooks[i]);
+        end_log();
+    }
+    apple_free(file);
+    core_sync_code();
+}
+
+static int is_extension(const char *name)
+{
+    u32 n = 0;
+    while (name[n])
+        n++;
+    if (n < 5)
+        return 0;
+    const char *ext = name + n - 4;
+    return ext[0] == '.' && (ext[1] | 0x20) == 'r' && (ext[2] | 0x20) == 'b' && (ext[3] | 0x20) == 'x';
+}
+
+/* Loads every .rbx file in RainbOS\ext, in the order the directory lists them. */
+static void load_extensions(void)
+{
+    static char name[3 * 64 + 1];
+    put("RainbOS 4G loader, API ");
+    put_dec(RAINBOS_API_MAJOR);
+    put_char('.');
+    put_dec(RAINBOS_API_MINOR);
+    end_log();
+    if (state.safe_boot) {
+        put("safe boot: held, no extensions loaded");
+        end_log();
+        return;
+    }
+    int dir = apple_opendir(apple_current_volume(), EXT_DIR, 0, 0, 0);
+    if (dir < 0) {
+        put("no ");
+        put(EXT_DIR);
+        put(" folder (error ");
+        put_dec(-dir);
+        put(")");
+        end_log();
+        return;
+    }
+    while (apple_readdir(dir, name, 64) >= 0)
+        if (is_extension(name))
+            load_extension(name);
+    apple_closedir(dir);
+}
+
 /* The database parse driver starts: the volume is mounted. Runs once a boot, though the driver runs again after
  * a sync. */
 void core_boot(void)
@@ -349,8 +665,10 @@ void core_boot(void)
     if (state.booted)
         return;
     boot();
+    load_extensions();
     sample("boot");
     write_report();
+    write_load_log();
 }
 
 void core_import(void)
@@ -383,4 +701,5 @@ void core_event(void)
         sample("tick");
     }
     write_report();
+    write_load_log();
 }

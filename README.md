@@ -3,7 +3,7 @@
 Patched-stock firmware for the iPod 4th-generation mono, the first RainbOS. Work happens here, decisions about
 what it should be live in the installer repository.
 
-**Status: the first core runs in the emulator.** What RainbOS is for and how it is shaped is in
+**Status: the core loads extensions in the emulator; the player run is next.** What RainbOS is for and how it is shaped is in
 [the firmware spec](../rainbow-ipod-installer/docs/specs/rainbos-4g-firmware.md): a thin core flashed into the image,
 holding every bug fix, the extension loader and a safe-boot combination, with features as extensions on the data
 volume. The work is tracked on
@@ -44,13 +44,17 @@ The gaps this section used to list are closed: menus, strings and settings in
 [0034](../rainbow-ipod-installer/issues/initial-research/0034-menus-strings-and-settings-in-retailos-3-1-1.md), and booting a modified image in an emulator in
 [0039](../rainbow-ipod-installer/issues/initial-research/0039-emulator-e0-cpu-memory-map-and-simulated-boot-to-apple-s-logo.md)
 to [0041](../rainbow-ipod-installer/issues/initial-research/0041-emulator-e2-headless-runs-scripted-input-screenshots-gdb-and-probes.md). How much heap is free is
-measured in the emulator by [0033](../rainbow-ipod-installer/issues/initial-research/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md), whose
-steps on the player are still open.
+measured in the emulator and on the player by [0033](../rainbow-ipod-installer/issues/initial-research/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md).
 
 ## Contents today
 
-- [`core/`](core/): the RainbOS core, milestone M1: a safe-boot check, one file read through Apple's file layer,
-  and a heap report on the data volume, with its build, an end-to-end test in rainbow-emu, and the heap sweep.
+- [`core/`](core/): the RainbOS core: a safe-boot check, a heap report on the data volume, and the extension
+  loader, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
+- [`sdk/`](sdk/): the extension interface: `rainbos.h`, the API, and `apple.ld`, the symbol file of Apple's
+  functions and the named hook sites.
+- [`extensions/`](extensions/): the project's extensions. `hello` shows "RainbOS" as the version on the About
+  screen.
+- [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.
 - [`tools/armv4t-spike/`](tools/armv4t-spike/) — an unproven ARMv4T compile-and-link spike. Read its README

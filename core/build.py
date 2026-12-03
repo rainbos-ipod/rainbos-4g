@@ -4,10 +4,10 @@
     python3 core/build.py [--stock Firmware-4.3.1.1] [--out build/core]
 
 Compiles core.c and hooks.S for the ARM7TDMI in ARM state with Apple's clang, links them at 0x356f20 with
-ld.lld, refuses any instruction the ARM7TDMI cannot run, and writes `rainbos-core.json`: the linked core appended
-to osos, and a `bl` into it at each hook site. Each hook site's write carries the SHA-256 of the stock instruction
-it replaces, which the installer checks before writing. With --stock, the build also checks those instructions
-against the stock binary itself.
+ld.lld against the symbol file sdk/apple.ld, refuses any instruction the ARM7TDMI cannot run, and writes
+`rainbos-core.json`: the linked core appended to osos, and a `bl` or `b` into it at each hook site. Each hook
+site's write carries the SHA-256 of the stock instruction it replaces, which the installer checks before writing.
+With --stock, the build also checks those instructions against the stock binary itself.
 """
 
 import argparse
@@ -21,6 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+SDK = REPO / "sdk"
 BASE = 0x356F20
 # SHA-256 of Apple's Firmware-4.3.1.1, as in the installer's model entry.
 STOCK_SHA256 = "5b5ce4e560ce03859a2ec30ca7f36ada01dd68e15ce0ca62b3bf847158378d58"
@@ -28,11 +29,13 @@ STOCK_SHA256 = "5b5ce4e560ce03859a2ec30ca7f36ada01dd68e15ce0ca62b3bf847158378d58
 STOCK_IMAGE_AT = 0x4600
 STOCK_IMAGE_LEN = 0x356F14
 
-# Each hook site: image offset, the stock instruction there, and the stub that replaces it.
+# Each hook site: image offset, the stock instruction there, the stub, and how the site enters it. A `bl` stub
+# runs the instruction it replaces and returns after the site; a `b` stub replaces the path from the site on.
 HOOKS = [
-    (0x0D31B8, 0xE1A04000, "hook_boot"),    # mov r4, r0: the database parse driver, after its push
-    (0x0B7420, 0xE28D0064, "hook_import"),  # add r0, sp, #0x64: the importer's normal exit
-    (0x07CDEC, 0xE5954020, "hook_event"),   # ldr r4, [r5, #0x20]: the interface task's event loop
+    (0x0D31B8, 0xE1A04000, "hook_boot", "bl"),    # mov r4, r0: the database parse driver, after its push
+    (0x0B7420, 0xE28D0064, "hook_import", "bl"),  # add r0, sp, #0x64: the importer's normal exit
+    (0x07CDEC, 0xE5954020, "hook_event", "bl"),   # ldr r4, [r5, #0x20]: the interface task's event loop
+    (0x094B7C, 0xE3A01360, "hook_lookup", "b"),   # mov r1, #0x80000001: the global lookup's not-found exit
 ]
 
 CFLAGS = [
@@ -94,11 +97,11 @@ def check_instructions(elf, syms):
         sys.exit("the core uses instructions the ARM7TDMI cannot run:\n  " + "\n  ".join(bad))
 
 
-def bl(site, target):
+def branch(site, target, link):
     off = (target - (site + 8)) >> 2
     if not -(1 << 23) <= off < (1 << 23):
-        sys.exit(f"{target:#x} is out of bl range from {site:#x}")
-    return 0xEB000000 | (off & 0xFFFFFF)
+        sys.exit(f"{target:#x} is out of branch range from {site:#x}")
+    return (0xEB000000 if link else 0xEA000000) | (off & 0xFFFFFF)
 
 
 def main():
@@ -109,11 +112,11 @@ def main():
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
 
-    run(["clang", *CFLAGS, "-c", HERE / "core.c", "-o", out / "core.o"])
+    run(["clang", *CFLAGS, "-I", SDK, "-c", HERE / "core.c", "-o", out / "core.o"])
     run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "hooks.S", "-o", out / "hooks.o"])
     elf = out / "core.elf"
-    run(["ld.lld", "-T", HERE / "core.ld", "-L", HERE, "--gc-sections", "-Map", out / "core.map",
-         "-e", "hook_boot", "--undefined=hook_import", "--undefined=hook_event", "-o", elf,
+    run(["ld.lld", "-T", HERE / "core.ld", "-L", SDK, "--gc-sections", "-Map", out / "core.map",
+         "-e", "hook_boot", *(f"--undefined={stub}" for _, _, stub, _ in HOOKS), "-o", elf,
          out / "hooks.o", out / "core.o"])
     syms = symbols(elf)
     check_instructions(elf, syms)
@@ -134,25 +137,27 @@ def main():
         stock = raw[STOCK_IMAGE_AT:STOCK_IMAGE_AT + STOCK_IMAGE_LEN]
 
     writes = [{"image": "osos", "offset": f"{BASE:#x}", "data": blob.hex(), "expect": "new"}]
-    for site, expected, stub in HOOKS:
-        at = syms[f"{stub}_displaced"] - BASE
-        (displaced,) = struct.unpack_from("<I", blob, at)
-        if displaced != expected:
-            sys.exit(f"{stub} runs {displaced:#010x} in place of the {expected:#010x} it replaces at {site:#x}")
+    for site, expected, stub, how in HOOKS:
+        if how == "bl":
+            at = syms[f"{stub}_displaced"] - BASE
+            (displaced,) = struct.unpack_from("<I", blob, at)
+            if displaced != expected:
+                sys.exit(f"{stub} runs {displaced:#010x} in place of the {expected:#010x} it replaces at {site:#x}")
         old = struct.pack("<I", expected)
         if stock is not None and stock[site:site + 4] != old:
             sys.exit(f"the stock binary does not hold {expected:#010x} at {site:#x}")
         writes.append({
             "image": "osos",
             "offset": f"{site:#x}",
-            "data": struct.pack("<I", bl(site, syms[stub])).hex(),
+            "data": struct.pack("<I", branch(site, syms[stub], how == "bl")).hex(),
             "expect_sha256": hashlib.sha256(old).hexdigest(),
         })
 
     patch = {
         "format": 1,
-        "name": "RainbOS core M1",
-        "description": "Safe-boot check, one file read and a heap report in RainbOS\\heap.txt (ticket 0033).",
+        "name": "RainbOS core M2",
+        "description": "Safe-boot check, heap report in RainbOS\\heap.txt, and the extension loader, which loads "
+                       "RainbOS\\ext\\*.rbx and logs to RainbOS\\load.txt (tickets 0033 and 0035).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,
     }
@@ -160,7 +165,7 @@ def main():
     end = syms["__bss_end"]
     print(f"core: {len(blob)} bytes at {BASE:#x}..{BASE + len(blob):#x}, RAM to {end:#x} of 0x390000")
     print(f"osos grows by {BASE + len(blob) - STOCK_IMAGE_LEN} bytes; hooks: "
-          + ", ".join(f"{site:#x} -> {stub} {syms[stub]:#x}" for site, _, stub in HOOKS))
+          + ", ".join(f"{site:#x} -> {stub} {syms[stub]:#x}" for site, _, stub, _ in HOOKS))
     print(f"wrote {out / 'rainbos-core.json'}")
 
 

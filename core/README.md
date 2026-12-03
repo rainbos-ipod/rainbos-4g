@@ -1,13 +1,16 @@
 # The RainbOS 4G core
 
-Milestone M1, [ticket 0033](../../rainbow-ipod-installer/issues/initial-research/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md):
-the smallest core that proves the build, the write and the recovery, and takes the first heap measurements. It
-does three things.
+Milestone M1, [ticket 0033](../../rainbow-ipod-installer/issues/initial-research/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md),
+is the smallest core that proves the build, the write and the recovery, and takes the first heap measurements.
+Milestone M2, [ticket 0035](../../rainbow-ipod-installer/issues/initial-research/0035-extension-loader-hooks-and-a-first-trivial-extension.md),
+adds the extension loader, the hook framework and the RainbOS API. The core does four things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
-  resets the player and Select+Play enters disk mode, so the combination collides with neither. Nothing acts on it
-  yet: there are no extensions to skip.
+  resets the player and Select+Play enters disk mode, so the combination collides with neither. When they are
+  held, the loader loads nothing.
+- **Extension loader.** It loads every `.rbx` file in `RainbOS\ext\` and logs what it loaded or refused to
+  `RainbOS\load.txt`. See [Extensions](#extensions).
 - **One file read.** It reads `RainbOS\hello.txt` from the data volume through Apple's file layer, open, read and
   close, and copies the first 48 bytes into the report.
 - **Heap report.** It writes `RainbOS\heap.txt`: free heap (`0x103ca088`), used bytes, the allocation count, a
@@ -17,7 +20,9 @@ does three things.
 ## Build and test
 
 ```sh
-python3 core/build.py --stock ~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
+S=~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
+python3 core/build.py --stock $S
+python3 core/build_ext.py --stock $S extensions/hello
 python3 core/test_e2e.py
 ```
 
@@ -26,14 +31,21 @@ python3 core/test_e2e.py
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
 replaces, so the patch holds no Apple bytes. `--stock` also checks the hook sites against the stock binary. The
-core is about 4.4 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
+core is about 9.4 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
 `0x367800` on a player that still has Apple's layout.
 
-`test_e2e.py` builds the core, builds a firmware area with it through `rainbow-installer build`, and boots it in
-`rainbow-emu` on a 100-track `testlib` disk that holds `RainbOS/hello.txt`: once with Menu and Play held from
-reset, once without, and once on USB power. It reads the report back off each disk with `testlib cat`. It needs
-Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer and testlib;
-`paths.py` finds them and names the variables that override each path. A run takes about 20 s.
+`build_ext.py` builds an extension folder into `build/ext/<name>.rbx`; see [Extensions](#extensions). Both
+builders give the same bytes for the same sources and stock binary.
+
+`test_e2e.py` builds the core and the hello extension, builds a firmware area with the core through
+`rainbow-installer build`, and boots it in `rainbow-emu` on 100-track `testlib` disks that hold
+`RainbOS/hello.txt`. One disk has no extensions. The other holds hello and two copies of it changed so the loader
+must refuse them: one expects another instruction at its hook site, one says it was built for API 2.0. It boots
+the extension disk with and without Menu and Play held from reset, and the plain disk on battery and on USB power.
+Each run opens Settings, About and saves the screen. The test reads `heap.txt` and `load.txt` back off each disk
+with `testlib cat`, compares the About screens, and builds the core and the extension twice to compare their
+hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
+and testlib; `paths.py` finds them and names the variables that override each path. A run takes about 10 s.
 
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
 that matters. The results are in the installer repository's
@@ -45,17 +57,20 @@ that matters. The results are in the installer repository's
 |---|---|
 | Code and initialised data | `0x356f20` up, appended to `osos`; Apple's code runs at its image offsets through the alias at 0 |
 | `.bss`, about 15 KiB | after the code, not in the image; the first hook zeroes it, because nothing reloads it on a warm reset |
-| Apple's functions | bound by address in [`apple.ld`](apple.ld), addresses only |
+| Apple's functions | bound by address in the symbol file [`sdk/apple.ld`](../sdk/apple.ld), addresses only |
+| Extensions | in the heap, one block each for the image, its `.bss` and its trampolines |
 
-Each hook replaces one instruction with `bl` into a stub in [`hooks.S`](hooks.S). The stub saves what C may
-change and the flags, calls the core, restores them, runs the replaced instruction and returns. Each site is one
-where `lr` is free and the replaced instruction does not depend on where it runs.
+Each of the first three hooks replaces one instruction with `bl` into a stub in [`hooks.S`](hooks.S). The stub
+saves what C may change and the flags, calls the core, restores them, runs the replaced instruction and returns.
+Each site is one where `lr` is free and the replaced instruction does not depend on where it runs. The fourth
+replaces the first instruction of the global lookup's not-found exit with `b`, and its stub runs the whole exit.
 
 | Site | Replaced | When | Calls |
 |---|---|---|---|
 | `0xd31b8` | `mov r4, r0` | the database parse driver starts, in the interface task, with the volume mounted | `core_boot` |
 | `0xb7420` | `add r0, sp, #0x64` | the importer's normal exit | `core_import` |
 | `0x7cdec` | `ldr r4, [r5, #0x20]` | the interface task's event loop receives an event, several times a second | `core_event` |
+| `0x94b7c` | `mov r1, #0x80000001` | the script engine looks up a global ID it does not know | `core_function_object` |
 
 All three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
 first version wrote from the watchdog task, which wakes every 10 s; there each open took seconds and each write
@@ -69,7 +84,7 @@ report, whose lines have a fixed width; once the report is full, each new sample
 ## The report
 
 ```text
-RainbOS 4G core M1 heap report, format 1
+RainbOS 4G core heap report, format 1
 safe boot: not held (buttons 0x0, Menu+Play, read at parse)
 iram 0x4000601c: 0x...
 power: battery (gpio c 0x4, d 0x0)
@@ -87,3 +102,73 @@ the sum matches the free word exactly. `buttons` uses the wheel's bits: Select 1
 Menu 0x10. `iram 0x4000601c` is the word the run-time findings tie to the heap's start, read when the parse
 driver starts. The report needs the parse driver: it identifies the interface task, and without it the core
 writes nothing.
+
+## Extensions
+
+An extension is a folder with `extension.json` and C sources, such as [`extensions/hello`](../extensions/hello/),
+which shows "RainbOS" as the version on the About screen. It includes [`sdk/rainbos.h`](../sdk/rainbos.h), the
+API, and calls Apple's functions by the names in [`sdk/apple.ld`](../sdk/apple.ld), the symbol file, which holds
+names and addresses only.
+
+```json
+{"name": "hello", "sources": ["hello.c"], "hooks": [{"site": "about_version", "handler": "on_about_version"}]}
+```
+
+**The container.** `build_ext.py` compiles the sources as `build.py` compiles the core, with long calls, so a call
+to Apple loads the address rather than branching relative to where the extension lands. It links twice, at
+`0x100000` and `0x300000`; every word that differs by the distance is a relocation, and any other difference is
+refused. It looks each hook's site up in the symbol file, reads the instruction there from the stock binary, and
+refuses one that depends on where it runs: a branch, or one that reads or stores `pc`. The container, `.rbx`, is
+a 48-byte header (magic `RBX1`, API major and minor, image and `.bss` sizes, the offset of `rainbos_init`, the
+hook and relocation counts, the name), then 36 bytes per hook (site name, address, expected instruction, handler
+offset), a word per relocation, and the image. Its full layout is in `build_ext.py`. It holds one Apple
+instruction per hook, so it is a build product and never committed.
+
+**When it loads.** In `core_boot`, at the parse driver: the volume is mounted, and it runs in the interface task,
+the only task where Apple's file layer works. That is before the menus are drawn, so a hook is in place before its
+site first runs. With Menu and Play held, nothing loads. The loader lists `RainbOS\ext` with Apple's directory
+calls (`0xa3790`, `0xa2970`, `0xa2a90`) and loads each `.rbx` file in the order they come.
+
+**Loading one.** The loader refuses a container whose API major differs from the core's, or whose minor is
+newer, and one where any hook's site does not hold the expected instruction, which is also what happens when an
+earlier extension hooked the same site. A refused extension changes nothing. Otherwise it allocates one heap
+block, copies the image, zeroes `.bss`, adds the block's address in the code alias to each relocated word, and
+builds a trampoline per hook. It calls `rainbos_init(api)`, then writes `b trampoline` over each site.
+
+**Patching running code.** Each site is one aligned word, written in one store, and the trampoline it points to
+is complete before the store. A task that reaches the site sees either Apple's instruction or the branch, and
+both run Apple's instruction. The trampoline saves `r0` to `r12`, `lr` and the flags, calls the handler with a
+pointer to the saved registers, restores them, runs the site's instruction and returns after the site, so `lr`
+need not be free at an extension's site.
+
+**Caches.** Code runs from the alias at 0, and the core writes through the window at `0x10000000`. Which of
+those ranges Apple's cache settings cover was not read; either way a cached line can still hold what a site held
+before the core wrote it. The ARM7TDMI has one bus for instructions and data, so the PP5020's cache is unified,
+which rules out a split between data and instruction caches but not that. After writing, the core commits the
+cache as Apple's flush at `0x6696c` does and then discards it, as Rockbox's `commit_discard_idcache` does, with
+interrupts off (`core_sync_code`). The emulator does not model the cache, so only the player can show this works.
+
+**The API, 1.0.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
+`register_function`, which gives a C function a global ID from `0x1000` up; and `patch_word`, which replaces a
+word in Apple's image only if it holds what the caller expects. A menu item whose action word is the tagged ID,
+`(id << 2) | 2`, calls the function: the lookup hook builds a function object for it on each lookup with
+`0x12e894`, the constructor Apple's lookup uses for its own native functions, and Apple releases it as it releases
+its own. [`research/0035-menu-function`](../research/0035-menu-function/) measured that.
+
+## The load log
+
+`RainbOS\load.txt`, rewritten at the parse driver and at each report tick while it has new lines, on battery
+only, as `heap.txt` is:
+
+```text
+RainbOS 4G loader, API 1.0
+load HELLO.RBX: API 1.0, 1 hook, 164 bytes at 0x11f2bd00
+hello: the About screen's version reads RainbOS
+hook about_version at 0x766c4
+refuse API2.RBX: built for API 2.0, the core has 1.0
+refuse BADSITE.RBX: about_version at 0x766c4 holds 0xea7ad5a9, not 0xe3a020fe
+```
+
+With Menu and Play held, the second line is `safe boot: held, no extensions loaded`. Without the folder it is
+`no RainbOS\ext folder` and the error. Names are as the directory lists them: FAT short names come back in
+capitals.
