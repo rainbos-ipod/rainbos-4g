@@ -70,7 +70,6 @@ static const char LOAD_PATH[] = "RainbOS\\load.txt";
 /* The script engine's global scope. A function object whose C entry, +0x38, has flag 0x08 clear at +0x42 is
  * called as fn(receiver, nargs, argv, result). */
 #define GLOBAL_SCOPE (*(volatile u32 *)0x1041bab4)
-#define TAG_ID(id) (((u32)(id) << 2) | 2)
 /* Extension functions take global IDs from here, above Apple's last, 0x9e7. */
 #define FIRST_EXT_ID 0x1000
 #define MAX_FUNCTIONS 64
@@ -80,8 +79,13 @@ static const char LOAD_PATH[] = "RainbOS\\load.txt";
 #define RBX_HEADER_BYTES 0x30
 #define RBX_HOOK_BYTES 36
 #define RBX_SITE_NAME 24
-#define MAX_FILE_BYTES 0x100000
+#define MAX_IMAGE_BYTES 0x100000
+#define MAX_BSS_BYTES 0x100000
+#define MAX_HOOKS 64
 #define LOG_BYTES 4096
+/* Apple's readdir takes a length in UTF-16 characters and writes UTF-8, up to three bytes a character. */
+#define NAME_CHARS 64
+#define NAME_BYTES (3 * NAME_CHARS + 1)
 
 #define LINE 200
 #define REPORT_BYTES (LINE * 72)
@@ -118,8 +122,16 @@ static char report[REPORT_BYTES];
 static char line[LINE];
 static u32 line_len;
 
+/* The script engine reads these from whatever task looks a global up: each entry is stored before the count that
+ * publishes it. */
 static rainbos_function functions[MAX_FUNCTIONS];
 static u32 n_functions;
+/* Every site an extension has hooked, and which extension hooked it. */
+static struct {
+    u32 address;
+    char owner[NAME_BYTES];
+} hooked[MAX_HOOKS];
+static u32 n_hooked;
 static char load_log[LOG_BYTES];
 static u32 load_len;
 static u32 load_dirty;
@@ -387,6 +399,13 @@ static void boot(void)
     state.header_len = state.len;
 }
 
+static void put_version(u32 major, u32 minor)
+{
+    put_dec(major);
+    put_char('.');
+    put_dec(minor);
+}
+
 /* The load log, RainbOS\load.txt: what the loader loaded or refused, and what extensions log. */
 static void log_text(const char *t)
 {
@@ -423,10 +442,13 @@ static void api_log(const char *text)
 
 static unsigned api_register_function(rainbos_function fn)
 {
-    if (n_functions == MAX_FUNCTIONS)
+    u32 n = n_functions;
+    if (n == MAX_FUNCTIONS)
         return 0;
-    functions[n_functions] = fn;
-    return FIRST_EXT_ID + n_functions++;
+    functions[n] = fn;
+    __asm__ volatile("" ::: "memory");
+    n_functions = n + 1;
+    return FIRST_EXT_ID + n;
 }
 
 static int api_patch_word(u32 offset, u32 expect, u32 value)
@@ -459,9 +481,9 @@ u32 core_function_object(u32 id)
 {
     init();
     u32 n = id - FIRST_EXT_ID;
-    if (n >= n_functions)
+    if (n >= *(volatile u32 *)&n_functions)
         return 0;
-    return (u32)apple_new_function(0, functions[n], 0, 0, GLOBAL_SCOPE, TAG_ID(id));
+    return (u32)apple_new_function(0, functions[n], 0, 0, GLOBAL_SCOPE, RAINBOS_TAG_ID(id));
 }
 
 struct rbx_header {
@@ -494,12 +516,63 @@ static void refuse(const char *name, const char *why)
     put(why);
 }
 
-/* Loads one container: checks its API version and that every hook site holds the instruction it expects, copies
- * the image into the heap and relocates it, builds a trampoline for each hook, calls the extension's init, and
- * then points each site at its trampoline. A refused extension changes nothing. */
+static void free_block(void *block)
+{
+    if (block)
+        apple_free(block);
+}
+
+static int in_image(u32 offset, u32 image)
+{
+    return !(offset & 3) && offset < image && image - offset >= 4;
+}
+
+/* Whether the header's sizes are ones the loader can work with, without any sum of them overflowing. */
+static int sane_header(const struct rbx_header *h)
+{
+    return h->n_hooks <= MAX_HOOKS && h->image <= MAX_IMAGE_BYTES && !(h->image & 3) && h->bss <= MAX_BSS_BYTES &&
+           h->n_relocs <= h->image / 4 && in_image(h->init, h->image);
+}
+
+/* Whether the container's tables are unusable: a relocation or handler outside the image, or two hooks at one
+ * site. Puts the reason on the log line. */
+static int bad_tables(const struct rbx_header *h, const struct rbx_hook *hooks, const u32 *relocs)
+{
+    for (u32 i = 0; i < h->n_relocs; i++)
+        if (!in_image(relocs[i], h->image)) {
+            put("a relocation outside the image");
+            return 1;
+        }
+    for (u32 i = 0; i < h->n_hooks; i++) {
+        if (!in_image(hooks[i].handler, h->image)) {
+            put("a hook handler outside the image");
+            return 1;
+        }
+        for (u32 j = 0; j < i; j++)
+            if (hooks[j].address == hooks[i].address) {
+                put("two hooks at ");
+                put_site(&hooks[i]);
+                return 1;
+            }
+    }
+    return 0;
+}
+
+static const char *owner_of(u32 address)
+{
+    for (u32 i = 0; i < n_hooked; i++)
+        if (hooked[i].address == address)
+            return hooked[i].owner;
+    return 0;
+}
+
+/* Loads one container: checks its header, its tables, its API version, and that every hook site is free and holds
+ * the instruction it expects; copies the image into the heap and relocates it, builds a trampoline for each hook,
+ * calls the extension's init, and then points each site at its trampoline. A refused extension changes nothing.
+ * The file comes from a volume any computer can write, so nothing in it is trusted. */
 static void load_extension(const char *name)
 {
-    static char path[sizeof EXT_DIR + 200];
+    static char path[sizeof EXT_DIR + NAME_BYTES];
     struct rbx_header h;
     u32 n = 0;
     for (const char *p = EXT_DIR; *p;)
@@ -525,24 +598,26 @@ static void load_extension(const char *name)
     if (h.major != RAINBOS_API_MAJOR || h.minor > RAINBOS_API_MINOR) {
         apple_close(fd);
         refuse(name, "built for API ");
-        put_dec(h.major);
-        put_char('.');
-        put_dec(h.minor);
+        put_version(h.major, h.minor);
         put(", the core has ");
-        put_dec(RAINBOS_API_MAJOR);
-        put_char('.');
-        put_dec(RAINBOS_API_MINOR);
+        put_version(RAINBOS_API_MAJOR, RAINBOS_API_MINOR);
+        end_log();
+        return;
+    }
+    if (!sane_header(&h) || h.n_hooks > MAX_HOOKS - n_hooked) {
+        apple_close(fd);
+        refuse(name, "its header gives sizes the loader does not accept");
         end_log();
         return;
     }
     u32 rest = h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4 + h.image;
-    u8 *file = rest <= MAX_FILE_BYTES ? apple_alloc(rest, 2) : 0;
+    u8 *file = apple_alloc(rest, 2);
     int got = file ? apple_read(fd, file, rest) : 0;
     apple_close(fd);
     if (got != (int)rest) {
-        apple_free(file);
-        refuse(name, "cannot read ");
-        put_dec(rest);
+        free_block(file);
+        refuse(name, file ? "the file is shorter than its header says, " : "out of memory for ");
+        put_dec(rest + (file ? sizeof h : 0));
         put(" bytes");
         end_log();
         return;
@@ -550,17 +625,30 @@ static void load_extension(const char *name)
     const struct rbx_hook *hooks = (const struct rbx_hook *)file;
     const u32 *relocs = (const u32 *)(file + h.n_hooks * RBX_HOOK_BYTES);
     const u8 *image = file + h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4;
+    refuse(name, "");
+    if (bad_tables(&h, hooks, relocs)) {
+        end_log();
+        apple_free(file);
+        return;
+    }
+    line_len = 0;
     for (u32 i = 0; i < h.n_hooks; i++) {
+        const char *owner = owner_of(hooks[i].address);
         u32 now = *WORD_AT(hooks[i].address);
-        if (now != hooks[i].expect) {
-            apple_free(file);
+        if (owner || now != hooks[i].expect) {
             refuse(name, "");
             put_site(&hooks[i]);
-            put(" holds ");
-            put_hex(now);
-            put(", not ");
-            put_hex(hooks[i].expect);
+            if (owner) {
+                put(" is taken by ");
+                put(owner);
+            } else {
+                put(" holds ");
+                put_hex(now);
+                put(", not ");
+                put_hex(hooks[i].expect);
+            }
             end_log();
+            apple_free(file);
             return;
         }
     }
@@ -592,9 +680,7 @@ static void load_extension(const char *name)
     put("load ");
     put(name);
     put(": API ");
-    put_dec(h.major);
-    put_char('.');
-    put_dec(h.minor);
+    put_version(h.major, h.minor);
     put(", ");
     put_dec(h.n_hooks);
     put(h.n_hooks == 1 ? " hook, " : " hooks, ");
@@ -608,6 +694,11 @@ static void load_extension(const char *name)
     for (u32 i = 0; i < h.n_hooks; i++) {
         u32 site = hooks[i].address, tramp = ALIAS(tramps + i * tramp_words);
         *WORD_AT(site) = 0xea000000 | (((tramp - (site + 8)) >> 2) & 0xffffff);
+        hooked[n_hooked].address = site;
+        for (u32 c = 0; c < NAME_BYTES; c++)
+            if (!(hooked[n_hooked].owner[c] = name[c]))
+                break;
+        n_hooked++;
         put("hook ");
         put_site(&hooks[i]);
         end_log();
@@ -630,11 +721,9 @@ static int is_extension(const char *name)
 /* Loads every .rbx file in RainbOS\ext, in the order the directory lists them. */
 static void load_extensions(void)
 {
-    static char name[3 * 64 + 1];
+    static char name[NAME_BYTES];
     put("RainbOS 4G loader, API ");
-    put_dec(RAINBOS_API_MAJOR);
-    put_char('.');
-    put_dec(RAINBOS_API_MINOR);
+    put_version(RAINBOS_API_MAJOR, RAINBOS_API_MINOR);
     end_log();
     if (state.safe_boot) {
         put("safe boot: held, no extensions loaded");
@@ -651,7 +740,7 @@ static void load_extensions(void)
         end_log();
         return;
     }
-    while (apple_readdir(dir, name, 64) >= 0)
+    while (apple_readdir(dir, name, NAME_CHARS) >= 0)
         if (is_extension(name))
             load_extension(name);
     apple_closedir(dir);

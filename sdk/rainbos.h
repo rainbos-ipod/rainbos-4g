@@ -9,6 +9,9 @@
 
 typedef unsigned int rainbos_u32;
 
+/* A global ID as bytecode and menu action words name it. */
+#define RAINBOS_TAG_ID(id) ((((rainbos_u32)(id)) << 2) | 2)
+
 /* A function the script engine calls, as Apple calls its own C functions: the receiver, the argument count, the
  * arguments as VM values, and a slot for the result that holds nil. Integers are (n << 1) | 1, IDs (id << 2) | 2. */
 typedef int (*rainbos_function)(rainbos_u32 receiver, rainbos_u32 nargs, rainbos_u32 *argv, rainbos_u32 *result);
@@ -18,7 +21,7 @@ struct rainbos_api {
     unsigned short major, minor;
     /* Adds a line to RainbOS\load.txt. */
     void (*log)(const char *line);
-    /* Gives fn a global ID that bytecode and menu action words can name, as (id << 2) | 2. Returns the ID, or 0
+    /* Gives fn a global ID that bytecode and menu action words can name, as RAINBOS_TAG_ID(id). Returns the ID, or 0
      * when the core's table is full. */
     unsigned (*register_function)(rainbos_function fn);
     /* Replaces the word at an image offset if it holds expect. Returns 0, or -1 and logs if it does not. */

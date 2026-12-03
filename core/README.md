@@ -39,12 +39,13 @@ builders give the same bytes for the same sources and stock binary.
 
 `test_e2e.py` builds the core and the hello extension, builds a firmware area with the core through
 `rainbow-installer build`, and boots it in `rainbow-emu` on 100-track `testlib` disks that hold
-`RainbOS/hello.txt`. One disk has no extensions. The other holds hello and two copies of it changed so the loader
-must refuse them: one expects another instruction at its hook site, one says it was built for API 2.0. It boots
-the extension disk with and without Menu and Play held from reset, and the plain disk on battery and on USB power.
-Each run opens Settings, About and saves the screen. The test reads `heap.txt` and `load.txt` back off each disk
-with `testlib cat`, compares the About screens, and builds the core and the extension twice to compare their
-hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
+`RainbOS/hello.txt`. One disk has no extensions. The extension disk holds hello, a second copy of hello, a copy
+marked API 2.0, one cut short and one whose header claims 2^30 relocations. The bad-site disk holds no hello, only
+a copy expecting another instruction at its site and one hooking its site twice. It boots the extension disk with
+and without Menu and Play held from reset, the bad-site disk, and the plain disk on battery and on USB power. Each
+run opens Settings, About and saves the screen. The test reads `heap.txt` and `load.txt` back off each disk with
+`testlib cat`, checks the About screen's Version row against the hash of the row hello draws, recorded from a
+run checked by eye, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
 and testlib; `paths.py` finds them and names the variables that override each path. A run takes about 10 s.
 
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
@@ -129,9 +130,13 @@ the only task where Apple's file layer works. That is before the menus are drawn
 site first runs. With Menu and Play held, nothing loads. The loader lists `RainbOS\ext` with Apple's directory
 calls (`0xa3790`, `0xa2970`, `0xa2a90`) and loads each `.rbx` file in the order they come.
 
-**Loading one.** The loader refuses a container whose API major differs from the core's, or whose minor is
-newer, and one where any hook's site does not hold the expected instruction, which is also what happens when an
-earlier extension hooked the same site. A refused extension changes nothing. Otherwise it allocates one heap
+**Loading one.** The container comes from a volume any computer can write, so the loader trusts none of it. It
+refuses a container whose API major differs from the core's or whose minor is newer; whose header gives more than
+64 hooks, an image or `.bss` over 1 MiB, more relocations than the image has words, or an entry point outside the
+image; that is shorter than its header says; that has a relocation or a handler outside the image, or two hooks
+at one site; and where any hook's site does not hold the expected instruction. **Two extensions on one site:** the
+first to load keeps it, and the loader refuses the second with `is taken by` and the first one's name. A refused
+extension changes nothing. Otherwise it allocates one heap
 block, copies the image, zeroes `.bss`, adds the block's address in the code alias to each relocated word, and
 builds a trampoline per hook. It calls `rainbos_init(api)`, then writes `b trampoline` over each site.
 
@@ -151,7 +156,7 @@ interrupts off (`core_sync_code`). The emulator does not model the cache, so onl
 **The API, 1.0.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
 `register_function`, which gives a C function a global ID from `0x1000` up; and `patch_word`, which replaces a
 word in Apple's image only if it holds what the caller expects. A menu item whose action word is the tagged ID,
-`(id << 2) | 2`, calls the function: the lookup hook builds a function object for it on each lookup with
+`RAINBOS_TAG_ID(id)`, calls the function: the lookup hook builds a function object for it on each lookup with
 `0x12e894`, the constructor Apple's lookup uses for its own native functions, and Apple releases it as it releases
 its own. [`research/0035-menu-function`](../research/0035-menu-function/) measured that.
 
@@ -162,12 +167,17 @@ only, as `heap.txt` is:
 
 ```text
 RainbOS 4G loader, API 1.0
+refuse BIG.RBX: its header gives sizes the loader does not accept
+refuse CUT.RBX: the file is shorter than its header says, 204 bytes
 load HELLO.RBX: API 1.0, 1 hook, 164 bytes at 0x11f2bd00
 hello: the About screen's version reads RainbOS
 hook about_version at 0x766c4
+refuse HELLO2.RBX: about_version at 0x766c4 is taken by HELLO.RBX
 refuse API2.RBX: built for API 2.0, the core has 1.0
-refuse BADSITE.RBX: about_version at 0x766c4 holds 0xea7ad5a9, not 0xe3a020fe
 ```
+
+A site that holds something other than the expected instruction gives
+`refuse <name>: <site> at <address> holds <word>, not <word>`.
 
 With Menu and Play held, the second line is `safe boot: held, no extensions loaded`. Without the folder it is
 `no RainbOS\ext folder` and the error. Names are as the directory lists them: FAT short names come back in

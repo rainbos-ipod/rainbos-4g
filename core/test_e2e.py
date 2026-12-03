@@ -4,11 +4,13 @@
     python3 core/test_e2e.py
 
 Builds the core and the hello extension, builds a firmware area with the core through the installer's command
-line, and boots that area in rainbow-emu on 100-track testlib disks holding RainbOS/hello.txt. One disk has no
-extensions. The other holds, in RainbOS/ext, the hello extension and two copies of it changed to be refused: one
-expects a different instruction at its hook site, one was built for API 2.0. The runs: the extension disk with
-and without Menu+Play held from reset, the plain disk, and the plain disk on USB power. Each run opens the About
-screen and saves it; the test reads RainbOS/heap.txt and RainbOS/load.txt back off each disk. Needs Apple's
+line, and boots it in rainbow-emu on 100-track testlib disks holding RainbOS/hello.txt. One disk has no
+extensions. The extension disk holds, in RainbOS/ext, hello, a second copy of hello that hooks the same site, a
+copy marked API 2.0, and two malformed copies: one cut short and one whose header claims 2^30 relocations. The
+bad-site disk holds no hello, only a copy expecting another instruction at its site and a copy that hooks its
+site twice. The runs: the extension disk with and without Menu+Play held from reset, the bad-site disk, the plain
+disk, and the plain disk on USB power. Each run opens the About screen and saves it; the test reads
+RainbOS/heap.txt and RainbOS/load.txt back off each disk. Needs Apple's
 Firmware-4.3.1.1, which is not in this repository, and built copies of rainbow-emu, the installer and testlib.
 paths.py finds them, through these variables:
 
@@ -21,8 +23,10 @@ Everything it writes goes under build/e2e.
 
 import hashlib
 import re
+import shutil
 import struct
 import subprocess
+import zlib
 import sys
 import unittest
 from pathlib import Path
@@ -41,9 +45,18 @@ RUN = ("wait 12s\npress select\nwait 1s\nturn 9\nwait 500ms\nturn 9\nwait 500ms\
 # Both start with the same 2 s, so that the screens they save can be compared.
 HELD = "down menu\ndown play\nwait 2s\nup menu\nup play\n" + RUN
 PLAIN = "wait 2s\n" + RUN
-# The container header: magic, API major and minor, then the first hook's site name and its expected instruction.
+# The container: API major at 4, hook count at 0x14, relocation count at 0x18, hooks of 36 bytes from 0x30, each
+# with its expected instruction at +28.
 API_MAJOR_AT = 4
-FIRST_HOOK_EXPECT_AT = 0x30 + 28
+HOOKS_AT = 0x14
+RELOCS_AT = 0x18
+HEADER = 0x30
+HOOK = 36
+FIRST_HOOK_EXPECT_AT = HEADER + 28
+# The About screen's Version row, rows 93 to 107 of the screen, as hello draws it: the SHA-256 of the pixels,
+# recorded from a run whose screenshot was checked by eye. Only the hash is kept.
+VERSION_ROWS = range(93, 108)
+VERSION_ROW_RAINBOS = "8d6e7cebdc03e69cd561fec639ecb0114c6bfbb763bf436df0aca51bd990a520"
 
 
 def run(*cmd):
@@ -51,6 +64,21 @@ def run(*cmd):
     if r.returncode != 0:
         raise AssertionError(f"{' '.join(map(str, cmd))} failed:\n{r.stdout}{r.stderr}")
     return r.stdout
+
+
+def version_row(png):
+    """The SHA-256 of the About screen's Version row in one of rainbow-emu's greyscale, uncompressed PNGs."""
+    at, idat, width = 8, b"", 0
+    while at < len(png):
+        (n,) = struct.unpack_from(">I", png, at)
+        kind, body = png[at + 4:at + 8], png[at + 8:at + 8 + n]
+        if kind == b"IHDR":
+            (width,) = struct.unpack_from(">I", body)
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + n
+    raw = zlib.decompress(idat)
+    return hashlib.sha256(b"".join(raw[y * (width + 1) + 1:(y + 1) * (width + 1)] for y in VERSION_ROWS)).hexdigest()
 
 
 def samples(report):
@@ -72,12 +100,18 @@ class CoreInEmulator(unittest.TestCase):
         patch = REPO / "build/core/rainbos-core.json"
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, REPO / "extensions/hello")
         hello = (REPO / "build/ext/hello.rbx").read_bytes()
+        cls.stock_site = struct.unpack_from("<I", hello, FIRST_HOOK_EXPECT_AT)[0]
         api2 = bytearray(hello)
         struct.pack_into("<H", api2, API_MAJOR_AT, 2)
         badsite = bytearray(hello)
-        (expect,) = struct.unpack_from("<I", badsite, FIRST_HOOK_EXPECT_AT)
-        struct.pack_into("<I", badsite, FIRST_HOOK_EXPECT_AT, expect ^ 1)
-        for name, data in (("hello.rbx", hello), ("api2.rbx", api2), ("badsite.rbx", badsite)):
+        struct.pack_into("<I", badsite, FIRST_HOOK_EXPECT_AT, cls.stock_site ^ 1)
+        twice = bytearray(hello[:HEADER + HOOK] + hello[HEADER:])
+        struct.pack_into("<I", twice, HOOKS_AT, 2)
+        huge = bytearray(hello)
+        struct.pack_into("<I", huge, RELOCS_AT, 1 << 30)
+        containers = {"hello.rbx": hello, "hello2.rbx": hello, "api2.rbx": api2, "cut.rbx": hello[:len(hello) // 2],
+                      "big.rbx": huge, "badsite.rbx": badsite, "twice.rbx": twice}
+        for name, data in containers.items():
             (WORK / name).write_bytes(data)
 
         # A firmware area holding the stock binary, as the base a backup would be.
@@ -93,26 +127,36 @@ class CoreInEmulator(unittest.TestCase):
         (WORK / "hello.txt").write_bytes(HELLO)
         disk = WORK / "lib100.img"
         run(TESTLIB, "--tracks", 100, "--add", f"RainbOS/hello.txt={WORK / 'hello.txt'}", "--out", disk)
-        ext_disk = WORK / "lib100-ext.img"
-        run(TESTLIB, "--tracks", 100, "--add", f"RainbOS/hello.txt={WORK / 'hello.txt'}",
-            *(a for n in ("hello.rbx", "api2.rbx", "badsite.rbx") for a in ("--add", f"RainbOS/ext/{n}={WORK / n}")),
-            "--out", ext_disk)
+        # testlib lists a folder by name, so the malformed copies come before hello and find its site free.
+        disks = {"ext": ("big.rbx", "cut.rbx", "hello.rbx", "hello2.rbx", "api2.rbx"),
+                 "bad": ("badsite.rbx", "twice.rbx")}
+        for d, names in disks.items():
+            run(TESTLIB, "--tracks", 100, "--add", f"RainbOS/hello.txt={WORK / 'hello.txt'}",
+                *(a for n in names for a in ("--add", f"RainbOS/ext/{n}={WORK / n}")), "--out", WORK / f"lib100-{d}.img")
+        ext_disk, bad_disk = WORK / "lib100-ext.img", WORK / "lib100-bad.img"
 
         cls.reports, cls.loads, cls.logs = {}, {}, {}
         runs = {}
         for name, script, power, disk in (("held", HELD, "battery", ext_disk), ("ext", PLAIN, "battery", ext_disk),
-                                          ("plain", PLAIN, "battery", disk), ("usb", PLAIN, "usb", disk)):
+                                          ("bad", PLAIN, "battery", bad_disk), ("plain", PLAIN, "battery", disk),
+                                          ("usb", PLAIN, "usb", disk)):
             (WORK / f"{name}.txt").write_text(script)
             out = WORK / name
-            out.mkdir(exist_ok=True)
+            shutil.rmtree(out, ignore_errors=True)
+            (WORK / f"{name}.img").unlink(missing_ok=True)
+            out.mkdir()
             runs[name] = subprocess.Popen(
                 [str(EMU), "--firmware", str(area), "--disk", str(disk), "--board", "0x50013", "--quiet", "--power", power,
                  "--script", str(WORK / f"{name}.txt"), "--out", str(out), "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         for name, p in runs.items():
             output = p.communicate()[0]
-            cls.logs[name] = output + (WORK / name / "run.log").read_text()
+            log = WORK / name / "run.log"
+            cls.logs[name] = output + (log.read_text() if log.exists() else "")
             for path, into in (("RainbOS/heap.txt", cls.reports), ("RainbOS/load.txt", cls.loads)):
+                if not (WORK / f"{name}.img").exists():
+                    into[name] = None
+                    continue
                 r = subprocess.run([str(TESTLIB), "cat", str(WORK / f"{name}.img"), path], capture_output=True, text=True)
                 into[name] = r.stdout if r.returncode == 0 else None
 
@@ -127,6 +171,7 @@ class CoreInEmulator(unittest.TestCase):
         return r
 
     def about(self, name):
+        """The About screen a run saved. Its Available row depends on the disk, so compare the Version row."""
         return (WORK / name / "about.png").read_bytes()
 
     def test_the_installer_builds_the_core_into_the_image_and_moves_aupd(self):
@@ -144,23 +189,41 @@ class CoreInEmulator(unittest.TestCase):
     def test_nothing_is_written_on_external_power_where_a_host_may_have_the_volume(self):
         self.assertIsNone(self.reports["usb"], self.reports["usb"])
 
-    def test_the_extension_loads_and_changes_the_about_screen(self):
-        self.assertRegex(self.load("ext"), r"(?im)^load hello\.rbx: API 1\.0, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
+    def test_the_extension_loads_and_the_about_screen_shows_rainbos(self):
+        self.assertRegex(self.load("ext"), r"(?im)^load hello2?\.rbx: API 1\.0, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
         self.assertIn("hook about_version at 0x766c4", self.load("ext"))
-        self.assertNotEqual(self.about("ext"), self.about("plain"))
+        self.assertEqual(version_row(self.about("ext")), VERSION_ROW_RAINBOS)
 
     def test_holding_menu_and_play_boots_stock_behaviour_with_no_extension_loaded(self):
         load = self.load("held")
         self.assertIn("safe boot: held, no extensions loaded", load)
         self.assertNotIn("load ", load)
-        self.assertEqual(self.about("held"), self.about("plain"))
+        self.assertEqual(version_row(self.about("held")), version_row(self.about("plain")))
 
     def test_an_extension_whose_hook_site_holds_another_instruction_is_refused(self):
-        self.assertRegex(self.load("ext"),
-                         r"(?im)^refuse badsite\.rbx: about_version at 0x766c4 holds 0x[0-9a-f]+, not 0x[0-9a-f]+$")
+        self.assertRegex(self.load("bad"), rf"(?im)^refuse badsite\.rbx: about_version at 0x766c4 holds "
+                                           rf"{self.stock_site:#x}, not {self.stock_site ^ 1:#x}$")
+        self.assertEqual(version_row(self.about("bad")), version_row(self.about("plain")))
+
+    def test_an_extension_that_hooks_one_site_twice_is_refused(self):
+        self.assertRegex(self.load("bad"), r"(?im)^refuse twice\.rbx: two hooks at about_version at 0x766c4$")
+
+    def test_a_second_extension_hooking_a_taken_site_is_refused(self):
+        load = self.load("ext")
+        first = re.search(r"(?im)^load (hello2?\.rbx):", load)
+        self.assertIsNotNone(first, load)
+        second = "HELLO2.RBX" if first.group(1).upper() == "HELLO.RBX" else "HELLO.RBX"
+        self.assertRegex(load, rf"(?im)^refuse {second}: about_version at 0x766c4 is taken by {first.group(1)}$")
 
     def test_an_extension_built_for_another_api_major_version_is_refused(self):
         self.assertRegex(self.load("ext"), r"(?im)^refuse api2\.rbx: built for API 2\.0, the core has 1\.0$")
+
+    def test_malformed_containers_are_refused_without_a_crash(self):
+        load = self.load("ext")
+        self.assertRegex(load, r"(?im)^refuse cut\.rbx: ")
+        self.assertRegex(load, r"(?im)^refuse big\.rbx: ")
+        self.assertIn("end of script", self.logs["ext"])
+        self.assertEqual(version_row(self.about("ext")), VERSION_ROW_RAINBOS)
 
     def test_the_core_and_extension_builds_are_reproducible(self):
         def build(out):

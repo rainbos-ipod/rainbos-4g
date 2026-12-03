@@ -37,9 +37,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from build import CFLAGS, REPO, STOCK_IMAGE_AT, STOCK_IMAGE_LEN, STOCK_SHA256, check_instructions, run, symbols  # noqa: E402
+from build import CFLAGS, REPO, SDK, STOCK_IMAGE_AT, STOCK_IMAGE_LEN, STOCK_SHA256, check_instructions, run, symbols  # noqa: E402
 
-SDK = REPO / "sdk"
 MAGIC = b"RBX1"
 HEADER_BYTES = 0x30
 HOOK_BYTES = 36
