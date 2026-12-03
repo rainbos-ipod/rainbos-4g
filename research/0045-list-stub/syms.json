@@ -1,0 +1,16 @@
+{
+ "lookup_global": "0x94bd0",
+ "vm_call": "0x12e068",
+ "n_title": "0x1b848",
+ "n_clear": "0x1b9e0",
+ "n_handler": "0x1b964",
+ "n_onenter": "0x1b924",
+ "n_onreturn": "0x1ba9c",
+ "n_header": "0x1bad8",
+ "n_selrow": "0x1b758",
+ "orig50": "0x7492c",
+ "orig68": "0x6f290",
+ "make_fn": "0x68e78",
+ "store_ref": "0xe7658",
+ "n_title_save": "0x1ba10"
+}
