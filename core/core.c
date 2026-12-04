@@ -50,6 +50,22 @@ extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displace
 /* Menu and Play: Menu+Select resets and Select+Play enters disk mode, so this collides with neither. */
 #define SAFE_BOOT_COMBO (BUTTON_MENU | BUTTON_PLAY)
 
+/* The ATA device object, which keeps the model and firmware revision from the IDENTIFY reply, NUL-terminated with
+ * trailing spaces trimmed. Apple frees the reply itself before the parse driver runs. */
+#define ATA_DEVICE 0x1041fb90
+#define ATA_MODEL 0x13
+#define ATA_MODEL_BYTES 40
+#define ATA_FIRMWARE 0x3b
+#define ATA_FIRMWARE_BYTES 8
+/* The music read-ahead cache. 0x31c9c asks 0x49d40 for blocks of 256 KiB with `mov r2, #0x80` at 0x31cc8, then
+ * 0x49d40 stores how many it got at +0xc in the cache object: the first word of the parse driver's argument plus
+ * 0xb64. */
+#define CACHE_REQUEST 0x31cc8
+#define CACHE_REQUEST_APPLE 0xe3a02080u
+#define CACHE_REQUEST_FLASH 0xe3a02020u
+#define CACHE_OBJECT 0xb64
+#define CACHE_GOT 0xc
+
 #define USEC_TIMER 0x60005010
 /* A word in fast RAM that the run-time findings tie to the heap's start; the boot loader leaves it. */
 #define IRAM_601C 0x4000601c
@@ -67,6 +83,8 @@ static const char LOAD_PATH[] = "RainbOS\\load.txt";
 
 /* Code runs from the alias at 0; the core writes through the window at 0x10000000, where Apple keeps its data. */
 #define RAM_WINDOW 0x10000000u
+/* The 4G has 32 MB of RAM. */
+#define RAM_END 0x12000000u
 #define ALIAS(p) ((u32)(p) & ~RAM_WINDOW)
 #define WORD_AT(offset) ((volatile u32 *)((offset) | RAM_WINDOW))
 
@@ -90,7 +108,7 @@ static const char LOAD_PATH[] = "RainbOS\\load.txt";
 #define NAME_CHARS 64
 #define NAME_BYTES (3 * NAME_CHARS + 1)
 
-#define LINE 200
+#define LINE 260
 #define REPORT_BYTES (LINE * 72)
 /* Sample every 10 s for the first minute, then every minute. */
 #define TICK_MS 10000
@@ -120,6 +138,7 @@ static struct {
     u32 last_us;
     u32 wraps;
     u32 safe_boot;
+    u32 driver;
 } state;
 static char report[REPORT_BYTES];
 static char line[LINE];
@@ -287,6 +306,19 @@ static void free_list(u32 *blocks, u32 *sum, u32 *largest)
     }
 }
 
+/* Apple's RAM, which holds its data and heap. */
+static int ram_word(u32 p)
+{
+    return !(p & 3) && p >= RAM_WINDOW && p < RAM_END;
+}
+
+static u32 cache_blocks(void)
+{
+    u32 owner = ram_word(state.driver) ? REG32(state.driver) : 0;
+    u32 got = owner + CACHE_OBJECT + CACHE_GOT;
+    return ram_word(owner) && ram_word(got) ? REG32(got) : 0;
+}
+
 static void sample(const char *event)
 {
     u32 blocks, sum, largest;
@@ -301,6 +333,7 @@ static void sample(const char *event)
     put_kv("free_blocks=", blocks);
     put_kv("free_sum=", sum);
     put_kv("largest=", largest);
+    put_kv("cache_blocks=", cache_blocks());
     put_kv("write_errors=", state.write_errors);
     put("last_error=");
     if (state.last_error < 0)
@@ -374,13 +407,116 @@ static u32 stack_here(void)
     return sp;
 }
 
+static int api_patch_word(u32 offset, u32 expect, u32 value);
+
+/* Copies an IDENTIFY string the device object keeps, at most n bytes, and NUL-terminates it. */
+static void ata_text(u32 device, u32 offset, u32 n, char *out)
+{
+    u32 i = 0;
+    if (ram_word(device)) {
+        for (; i < n; i++) {
+            char c = *(volatile char *)(device + offset + i);
+            if (!c)
+                break;
+            out[i] = c;
+        }
+    }
+    out[i] = 0;
+}
+
+/* The length of prefix when text starts with it, otherwise 0. */
+static u32 starts_with(const char *text, const char *prefix)
+{
+    u32 i = 0;
+    while (prefix[i] && text[i] == prefix[i])
+        i++;
+    return prefix[i] ? 0 : i;
+}
+
+static int contains(const char *text, const char *needle)
+{
+    for (; *text; text++)
+        if (starts_with(text, needle))
+            return 1;
+    return 0;
+}
+
+static int is_digit(char c)
+{
+    return c >= '0' && c <= '9';
+}
+
+/* Toshiba made the 4G's drives, and the Classic's came from Toshiba and Samsung. Their models start MK or HS and a
+ * digit, sometimes after the maker's name. Hitachi's 1.8-inch drives are here in case a 4G shipped with one. */
+static int hard_disk_model(const char *model)
+{
+    static const char *const makers[] = {"TOSHIBA", "SAMSUNG", "HITACHI"};
+    static const char *const prefixes[] = {"MK", "HS", "HTC", "HTS", "HMS"};
+    for (u32 i = 0; i < sizeof makers / sizeof *makers; i++)
+        if (contains(model, makers[i]))
+            return 1;
+    for (const char *p = model; *p; p++) {
+        if (p != model && p[-1] != ' ')
+            continue;
+        for (u32 i = 0; i < sizeof prefixes / sizeof *prefixes; i++) {
+            u32 n = starts_with(p, prefixes[i]);
+            if (n && is_digit(p[n]))
+                return 1;
+        }
+    }
+    return 0;
+}
+
+enum disk_kind { DISK_UNKNOWN, DISK_HARD, DISK_FLASH };
+
+/* RepriseOS's rule on the Classic: flash adapters report themselves too many ways to recognise, and Apple fitted a
+ * short list of hard disks, so any disk that is not one of those is flash. iFlash adapters name themselves. */
+static enum disk_kind classify_disk(const char *model, const char *firmware)
+{
+    if (!model[0])
+        return DISK_UNKNOWN;
+    if (contains(model, "iFlash") || contains(firmware, "iFlash"))
+        return DISK_FLASH;
+    return hard_disk_model(model) ? DISK_HARD : DISK_FLASH;
+}
+
+/* On flash, the read-ahead cache asks for 8 MiB instead of Apple's 32 MiB. A hard disk keeps Apple's request,
+ * because the cache is what lets the drive spin down between reads. Safe boot keeps this too: it turns extensions
+ * off, and this is the core's. */
+static void size_cache(void)
+{
+    char model[ATA_MODEL_BYTES + 1], firmware[ATA_FIRMWARE_BYTES + 1];
+    u32 device = REG32(ATA_DEVICE);
+    ata_text(device, ATA_MODEL, ATA_MODEL_BYTES, model);
+    ata_text(device, ATA_FIRMWARE, ATA_FIRMWARE_BYTES, firmware);
+    enum disk_kind kind = classify_disk(model, firmware);
+    put("disk: ");
+    put(kind == DISK_FLASH ? "flash" : kind == DISK_HARD ? "hard disk" : "unknown");
+    if (kind != DISK_UNKNOWN) {
+        put(", model \"");
+        put(model);
+        put("\", firmware \"");
+        put(firmware);
+        put("\"");
+    }
+    end_line(0);
+    put("cache request: ");
+    if (kind != DISK_FLASH)
+        put("128 blocks, Apple's");
+    else if (api_patch_word(CACHE_REQUEST, CACHE_REQUEST_APPLE, CACHE_REQUEST_FLASH) == 0)
+        put("32 blocks");
+    else
+        put("128 blocks, Apple's: the request was not Apple's word, see load.txt");
+    end_line(0);
+}
+
 static void boot(void)
 {
     u32 buttons = REG32(BUTTONS) & 0x1f;
     state.booted = 1;
     state.safe_boot = (buttons & SAFE_BOOT_COMBO) == SAFE_BOOT_COMBO;
     state.task_sp = stack_here();
-    put("RainbOS 4G core heap report, format 1");
+    put("RainbOS 4G core heap report, format 2");
     end_line(0);
     put(state.safe_boot ? "safe boot: held" : "safe boot: not held");
     put(" (buttons ");
@@ -398,6 +534,7 @@ static void boot(void)
     put_hex(REG32(GPIOD_INPUT));
     put(")");
     end_line(0);
+    size_cache();
     read_hello();
     state.header_len = state.len;
 }
@@ -800,10 +937,11 @@ static void keep_earlier_boots(void)
 }
 
 /* The database parse driver starts: the volume is mounted. Runs once a boot, though the driver runs again after
- * a sync. */
-void core_boot(void)
+ * a sync. The driver's argument leads to the read-ahead cache, which the driver fills after the import. */
+void core_boot(u32 driver)
 {
     init();
+    state.driver = driver;
     if (state.booted)
         return;
     boot();

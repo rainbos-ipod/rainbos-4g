@@ -25,6 +25,7 @@
 .endm
 
 @ The database parse driver, after its push: the data volume is mounted, and this task's stack is large.
+@ r0 still holds the driver's argument, which core_boot takes.
 HOOK hook_boot, core_boot, mov r4, r0
 
 @ The importer's normal exit, after the library is in memory.

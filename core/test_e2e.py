@@ -77,6 +77,13 @@ def run(*cmd):
 
 def screen_rows(png, rows=None):
     """The SHA-256 of the pixels of some rows, or all of them, of one of rainbow-emu's greyscale PNGs."""
+    pixels = png_pixels(png)
+    rows = range(len(pixels)) if rows is None else rows
+    return hashlib.sha256(b"".join(pixels[y] for y in rows)).hexdigest()
+
+
+def png_pixels(png):
+    """The rows of one of rainbow-emu's greyscale PNGs, one byte a pixel, 0 black."""
     at, idat, width, height = 8, b"", 0, 0
     while at < len(png):
         (n,) = struct.unpack_from(">I", png, at)
@@ -87,8 +94,7 @@ def screen_rows(png, rows=None):
             idat += body
         at += 12 + n
     raw = zlib.decompress(idat)
-    rows = range(height) if rows is None else rows
-    return hashlib.sha256(b"".join(raw[y * (width + 1) + 1:(y + 1) * (width + 1)] for y in rows)).hexdigest()
+    return [raw[y * (width + 1) + 1:(y + 1) * (width + 1)] for y in range(height)]
 
 
 def version_row(png):

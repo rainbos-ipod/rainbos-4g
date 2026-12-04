@@ -3,7 +3,9 @@
 Milestone M1, [ticket 0033](../../rainbow-ipod-installer/issues/initial-research/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md),
 is the smallest core that proves the build, the write and the recovery, and takes the first heap measurements.
 Milestone M2, [ticket 0035](../../rainbow-ipod-installer/issues/initial-research/0035-extension-loader-hooks-and-a-first-trivial-extension.md),
-adds the extension loader, the hook framework and the RainbOS API. The core does four things.
+adds the extension loader, the hook framework and the RainbOS API. Milestone M3,
+[ticket 0037](../../rainbow-ipod-installer/issues/initial-research/0037-the-first-memory-fix-chosen-from-the-heap-report.md),
+sizes the read-ahead cache by disk type. The core does five things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -11,10 +13,18 @@ adds the extension loader, the hook framework and the RainbOS API. The core does
   held, the loader loads nothing.
 - **Extension loader.** It loads every `.rbx` file in `RainbOS\ext\` and logs what it loaded or refused to
   `RainbOS\load.txt`. See [Extensions](#extensions).
+- **Read-ahead cache on flash.** Apple's music read-ahead cache asks for 128 blocks of 256 KiB and takes all of the
+  heap but about 2 MiB. At boot the core reads the disk's model and firmware revision, which Apple keeps from the
+  IDENTIFY reply in the ATA device object at `*0x1041fb90`. A disk is a hard disk when the model names Toshiba,
+  Samsung or Hitachi or has a word starting `MK`, `HS`, `HTC`, `HTS` or `HMS` and a digit, unless the model or
+  revision says iFlash; any other disk is flash, as RepriseOS decides on the Classic. On flash the core rewrites
+  `mov r2, #0x80` at `0x31cc8` to ask for 32 blocks, 8 MiB. Hard disks keep Apple's request, because the cache lets
+  the drive spin down. Safe boot keeps this, since it turns off extensions only.
 - **One file read.** It reads `RainbOS\hello.txt` from the data volume through Apple's file layer, open, read and
   close, and copies the first 48 bytes into the report.
 - **Heap report.** It writes `RainbOS\heap.txt`: free heap (`0x103ca088`), used bytes, the allocation count, a
-  walk of the free list, and the region table at `0x103cdca0`. It samples when the parse driver starts, when the
+  walk of the free list, the read-ahead cache's blocks, and the region table at `0x103cdca0`. Its header names
+  the disk and the cache request. It samples when the parse driver starts, when the
   importer exits, and every 10 s for the first minute, then every minute.
 
 ## Build and test
@@ -51,6 +61,11 @@ The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after 
 `chosen` lines and that the next boot keeps both files whole, checks the About screen's Version row against the hash of the row hello draws, recorded from a
 run checked by eye, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
 and testlib; `paths.py` finds them and names the variables that override each path. A run takes about 10 s.
+
+`test_memory.py` checks the read-ahead cache's size in rainbow-emu, with `--disk-kind flash` and the default hard
+disk. On 100 tracks, flash reports 32 blocks and at least 17.5 MB free at the menus, and the hard disk keeps Apple's
+95 blocks and under 3 MB. A 12-hour audiobook plays on flash for 150 s with Now Playing's elapsed time moving, and
+Shuffle Songs plays on 30,000 tracks on flash, where stock returns to the main menu. It takes about four to five minutes.
 
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
 that matters. The results are in the installer repository's
@@ -96,17 +111,20 @@ report that stopped at its first tick and a `load.txt` with no `chosen` lines.
 ## The report
 
 ```text
-RainbOS 4G core heap report, format 1
+RainbOS 4G core heap report, format 2
 safe boot: not held (buttons 0x0, Menu+Play, read at parse)
 iram 0x4000601c: 0x...
 power: battery (gpio c 0x4, d 0x0)
+disk: hard disk, model "TOSHIBA MK2004GAL", firmware "JC102A"
+cache request: 128 blocks, Apple's
 read RainbOS\hello.txt: 14 bytes "hello, player."
-event=boot ms=127 free=27247000 used=879720 allocs=1172 free_blocks=1 free_sum=27247000 largest=27247000 write_errors=0 last_error=0 regions=2 0x103ca0a4+0x3bf4 0x10530d24+0x1acf2d4
-event=import ms=154 free=26804368 ...
-event=tick ms=10111 free=1882144 used=26261948 allocs=8792 free_blocks=7 free_sum=1882144 largest=1879732 ...
+event=boot ms=129 free=27247000 used=879772 allocs=1187 free_blocks=1 free_sum=27247000 largest=27247000 cache_blocks=0 write_errors=0 last_error=0 regions=2 0x103ca0a4+0x3bf4 0x10530d24+0x1acf2d4
+event=import ms=160 free=26804368 ...
+event=tick ms=10118 free=1882144 used=26262000 allocs=8872 free_blocks=7 free_sum=1882144 largest=1879732 cache_blocks=95 ...
 ```
 
-`ms` is time since reset. `write_errors` counts failed writes of the report and `last_error` is the last
+Format 2 added the `disk` and `cache request` lines and `cache_blocks`, the blocks the read-ahead cache holds, 0
+until the parse driver fills it after the import. On flash the request reads `32 blocks`. `ms` is time since reset. `write_errors` counts failed writes of the report and `last_error` is the last
 error Apple's open or write returned; a failed write is tried again at the next tick. During playback of the
 one-second test tracks, opens failed now and then with -19 and -12 while the read-ahead cache held many files.
 Playing a `testlib` library built without `--audio`, whose tracks have no files, makes every open in the
