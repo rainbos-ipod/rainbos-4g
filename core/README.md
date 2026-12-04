@@ -5,7 +5,7 @@ is the smallest core that proves the build, the write and the recovery, and take
 Milestone M2, [ticket 0035](../../rainbow-ipod-installer/issues/initial-research/0035-extension-loader-hooks-and-a-first-trivial-extension.md),
 adds the extension loader, the hook framework and the RainbOS API. Milestone M3,
 [ticket 0037](../../rainbow-ipod-installer/issues/initial-research/0037-the-first-memory-fix-chosen-from-the-heap-report.md),
-sizes the read-ahead cache by disk type. The core does five things.
+tells flash from a hard disk and reports the read-ahead cache. The core does five things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -13,13 +13,15 @@ sizes the read-ahead cache by disk type. The core does five things.
   held, the loader loads nothing.
 - **Extension loader.** It loads every `.rbx` file in `RainbOS\ext\` and logs what it loaded or refused to
   `RainbOS\load.txt`. See [Extensions](#extensions).
-- **Read-ahead cache on flash.** Apple's music read-ahead cache asks for 128 blocks of 256 KiB and takes all of the
-  heap but about 2 MiB. At boot the core reads the disk's model and firmware revision, which Apple keeps from the
+- **Disk type.** Apple's music read-ahead cache asks for 128 blocks of 256 KiB and takes all of the heap but about
+  2 MiB. At boot the core reads the disk's model and firmware revision, which Apple keeps from the
   IDENTIFY reply in the ATA device object at `*0x1041fb90`. A disk is a hard disk when the model names Toshiba,
   Samsung or Hitachi or has a word starting `MK`, `HS`, `HTC`, `HTS` or `HMS` and a digit, unless the model or
-  revision says iFlash; any other disk is flash, as RepriseOS decides on the Classic. On flash the core rewrites
-  `mov r2, #0x80` at `0x31cc8` to ask for 32 blocks, 8 MiB. Hard disks keep Apple's request, because the cache lets
-  the drive spin down. Safe boot keeps this, since it turns off extensions only.
+  revision says iFlash; any other disk is flash, as RepriseOS decides on the Classic. The core names the disk in the
+  report. It can rewrite `mov r2, #0x80` at `0x31cc8` to ask for 32 blocks, 8 MiB, on flash, but `FLASH_RESIZE` keeps
+  that off: on the player, whose library is mostly ALAC, most tracks skipped without playing, and
+  [ticket 0057](../../rainbow-ipod-installer/issues/initial-research/0057-why-playback-fails-with-a-smaller-read-ahead-cache.md)
+  asks why.
 - **One file read.** It reads `RainbOS\hello.txt` from the data volume through Apple's file layer, open, read and
   close, and copies the first 48 bytes into the report.
 - **Heap report.** It writes `RainbOS\heap.txt`: free heap (`0x103ca088`), used bytes, the allocation count, a
@@ -62,10 +64,11 @@ The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after 
 run checked by eye, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
 and testlib; `paths.py` finds them and names the variables that override each path. A run takes about 10 s.
 
-`test_memory.py` checks the read-ahead cache's size in rainbow-emu, with `--disk-kind flash` and the default hard
-disk. On 100 tracks, flash reports 32 blocks and at least 17.5 MB free at the menus, and the hard disk keeps Apple's
-95 blocks and under 3 MB. A 12-hour audiobook plays on flash for 150 s with Now Playing's elapsed time moving, and
-Shuffle Songs plays on 30,000 tracks on flash, where stock returns to the main menu. It takes about four to five minutes.
+`test_memory.py` boots rainbow-emu with `--disk-kind flash` and with the default hard disk on 100 tracks, and checks
+that the report names each disk and that the cache keeps Apple's 95 blocks. Three more tests check a 32-block flash
+cache: 17.5 MB free at the menus, a 12-hour audiobook playing for 150 s, and Shuffle Songs on 30,000 tracks. They
+passed in the emulator and are skipped while `FLASH_RESIZE` is off. The run takes about 5 s, or five minutes with
+them.
 
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
 that matters. The results are in the installer repository's

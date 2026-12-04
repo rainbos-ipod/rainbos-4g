@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""End-to-end check of ticket 0037 in rainbow-emu: on flash storage the core shrinks Apple's music read-ahead cache.
+"""End-to-end check of ticket 0037 in rainbow-emu: the core tells flash from a hard disk and reports the cache.
 
     python3 core/test_memory.py
 
 Apple's cache, filled by 0x31c9c just after the import, asks for 128 blocks of 256 KiB and takes all of the heap
 but about 2 MiB (docs/research/heap-at-run-time.md in the installer repository). On a drive that reports itself
-as flash the core makes it ask for 32; hard disks keep Apple's 128. The report, RainbOS/heap.txt, names the
-drive and the request after the power line, and every sample carries cache_blocks, the blocks the cache got.
+as flash the core made it ask for 32, until the player skipped most ALAC tracks with that cache; every disk keeps
+Apple's 128 until ticket 0057 says why. The report, RainbOS/heap.txt, names the drive and the request after the
+power line, and every sample carries cache_blocks, the blocks the cache got. The book and big runs and their tests
+check a smaller flash cache, and are skipped while FLASH_RESIZE is off.
 
 Builds the core and a firmware area as core/test_e2e.py does, then boots it in rainbow-emu four times at once:
 
@@ -36,6 +38,8 @@ from test_e2e import AREA_BYTES, png_pixels, run, samples  # noqa: E402
 
 WORK = REPO / "build/memory"
 FLASH_BLOCKS = 32
+# The core asks for FLASH_BLOCKS on flash. Off until ticket 0057.
+FLASH_RESIZE = False
 # Choose English, then run through the ticks at about 10, 20 and 30 s.
 MENU = "wait 12s\npress select\nwait 1s\nscreenshot menu.png\nwait 20s\n"
 # Choose English, then Music; Audiobooks is Music's eighth row, after four positions of dead zone and five a row.
@@ -139,9 +143,10 @@ class MemoryInEmulator(unittest.TestCase):
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
         cls.logs, cls.reports = {}, {}
-        runs = {name: start(name, script, kind, disk) for name, script, kind, disk in (
-            ("book", BOOK, "flash", "books"), ("big", BIG, "flash", "lib30000"),
-            ("flash", MENU, "flash", "lib100"), ("hdd", MENU, "hdd", "lib100"))}
+        plan = [("flash", MENU, "flash", "lib100"), ("hdd", MENU, "hdd", "lib100")]
+        if FLASH_RESIZE:
+            plan += [("book", BOOK, "flash", "books"), ("big", BIG, "flash", "lib30000")]
+        runs = {name: start(name, script, kind, disk) for name, script, kind, disk in plan}
         for name, p in runs.items():
             output = p.communicate(timeout=900)[0]
             log = WORK / name / "run.log"
@@ -171,6 +176,19 @@ class MemoryInEmulator(unittest.TestCase):
         self.assertIsNotNone(m, self.logs[name])
         return float(m.group(1)) * 1000
 
+    def test_flash_is_named_and_keeps_apples_cache(self):
+        report = self.report("flash")
+        self.assertRegex(header(report), r'power: [^\n]*\ndisk: flash, model "iFlash SD", firmware "iFlash85"\n'
+                                         r"cache request: 128 blocks, Apple's\n")
+        s = samples(report)
+        self.assertEqual([(x["event"], x.get("cache_blocks")) for x in s[:2]], [("boot", "0"), ("import", "0")], report)
+        ticks = self.ticks("flash")
+        self.assertGreaterEqual(len(ticks), 2, report)
+        for tick in ticks:
+            self.assertGreaterEqual(int(tick["cache_blocks"]), 90, report)
+            self.assertLessEqual(int(tick["cache_blocks"]), 96, report)
+
+    @unittest.skipUnless(FLASH_RESIZE, "the flash cache size waits on ticket 0057")
     def test_flash_asks_for_32_blocks_and_leaves_most_of_the_heap_free(self):
         report = self.report("flash")
         self.assertRegex(header(report), r'power: [^\n]*\ndisk: flash, model "iFlash SD", firmware "iFlash85"\n'
@@ -197,6 +215,7 @@ class MemoryInEmulator(unittest.TestCase):
             self.assertLessEqual(int(tick["cache_blocks"]), 96, report)
             self.assertLess(int(tick["free"]), 3_000_000, report)
 
+    @unittest.skipUnless(FLASH_RESIZE, "the flash cache size waits on ticket 0057")
     def test_an_audiobook_plays_for_minutes_on_flash_with_the_cache_at_32_blocks(self):
         report = self.report("book")
         self.assertIn("cache request: 32 blocks\n", header(report))
@@ -220,6 +239,7 @@ class MemoryInEmulator(unittest.TestCase):
             self.assertGreater(free, 17_000_000, heap)
         self.assertLess(abs(heap[1] - heap[0]), 500_000, heap)
 
+    @unittest.skipUnless(FLASH_RESIZE, "the flash cache size waits on ticket 0057")
     def test_shuffle_songs_plays_30000_tracks_on_flash(self):
         report = self.report("big")
         self.assertIn("cache request: 32 blocks\n", header(report))

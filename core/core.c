@@ -63,6 +63,9 @@ extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displace
 #define CACHE_REQUEST 0x31cc8
 #define CACHE_REQUEST_APPLE 0xe3a02080u
 #define CACHE_REQUEST_FLASH 0xe3a02020u
+/* On the player, whose library is mostly ALAC, 32 blocks made most tracks skip without playing. Every disk keeps
+ * Apple's request until ticket 0057 finds why. */
+#define FLASH_RESIZE 0
 #define CACHE_OBJECT 0xb64
 #define CACHE_GOT 0xc
 
@@ -480,9 +483,9 @@ static enum disk_kind classify_disk(const char *model, const char *firmware)
     return hard_disk_model(model) ? DISK_HARD : DISK_FLASH;
 }
 
-/* On flash, the read-ahead cache asks for 8 MiB instead of Apple's 32 MiB. A hard disk keeps Apple's request,
- * because the cache is what lets the drive spin down between reads. Safe boot keeps this too: it turns extensions
- * off, and this is the core's. */
+/* Names the disk in the report. With FLASH_RESIZE on, flash asks for an 8 MiB read-ahead cache instead of Apple's
+ * 32 MiB, while a hard disk keeps Apple's request because the cache lets the drive spin down between reads. Safe
+ * boot would keep that too: it turns extensions off, and this is the core's. */
 static void size_cache(void)
 {
     char model[ATA_MODEL_BYTES + 1], firmware[ATA_FIRMWARE_BYTES + 1];
@@ -501,12 +504,10 @@ static void size_cache(void)
     }
     end_line(0);
     put("cache request: ");
-    if (kind != DISK_FLASH)
-        put("128 blocks, Apple's");
-    else if (api_patch_word(CACHE_REQUEST, CACHE_REQUEST_APPLE, CACHE_REQUEST_FLASH) == 0)
+    if (kind == DISK_FLASH && FLASH_RESIZE && api_patch_word(CACHE_REQUEST, CACHE_REQUEST_APPLE, CACHE_REQUEST_FLASH) == 0)
         put("32 blocks");
     else
-        put("128 blocks, Apple's: the request was not Apple's word, see load.txt");
+        put("128 blocks, Apple's");
     end_line(0);
 }
 
