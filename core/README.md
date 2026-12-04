@@ -19,8 +19,8 @@ tells flash from a hard disk and reports the read-ahead cache. The core does fiv
   Samsung or Hitachi or has a word starting `MK`, `HS`, `HTC`, `HTS` or `HMS` and a digit, unless the model or
   revision says iFlash; any other disk is flash, as RepriseOS decides on the Classic. The core names the disk in the
   report. It can rewrite `mov r2, #0x80` at `0x31cc8` to ask for 32 blocks, 8 MiB, on flash, but `FLASH_RESIZE` keeps
-  that off: on the player, whose library is mostly ALAC, most tracks skipped without playing, and
-  [ticket 0057](../../rainbow-ipod-installer/issues/initial-research/0057-why-playback-fails-with-a-smaller-read-ahead-cache.md)
+  that off: on the player, two AAC files over 8 MiB restarted it with that cache, and
+  [ticket 0057](../../rainbow-ipod-installer/issues/initial-research/0057-why-the-player-restarts-on-some-tracks-with-a-smaller-read-ahead-cache.md)
   asks why.
 - **One file read.** It reads `RainbOS\hello.txt` from the data volume through Apple's file layer, open, read and
   close, and copies the first 48 bytes into the report.

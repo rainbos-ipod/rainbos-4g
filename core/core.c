@@ -63,8 +63,8 @@ extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displace
 #define CACHE_REQUEST 0x31cc8
 #define CACHE_REQUEST_APPLE 0xe3a02080u
 #define CACHE_REQUEST_FLASH 0xe3a02020u
-/* On the player, whose library is mostly ALAC, 32 blocks made most tracks skip without playing. Every disk keeps
- * Apple's request until ticket 0057 finds why. */
+/* On the player, two AAC files over 8 MiB restarted it with 32 blocks. Every disk keeps Apple's request until
+ * ticket 0057 finds why. */
 #define FLASH_RESIZE 0
 #define CACHE_OBJECT 0xb64
 #define CACHE_GOT 0xc

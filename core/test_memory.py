@@ -5,8 +5,8 @@
 
 Apple's cache, filled by 0x31c9c just after the import, asks for 128 blocks of 256 KiB and takes all of the heap
 but about 2 MiB (docs/research/heap-at-run-time.md in the installer repository). On a drive that reports itself
-as flash the core made it ask for 32, until the player skipped most ALAC tracks with that cache; every disk keeps
-Apple's 128 until ticket 0057 says why. The report, RainbOS/heap.txt, names the drive and the request after the
+as flash the core made it ask for 32, until two large AAC files restarted the player with that cache; every disk
+keeps Apple's 128 until ticket 0057 says why. The report, RainbOS/heap.txt, names the drive and the request after the
 power line, and every sample carries cache_blocks, the blocks the cache got. The book and big runs and their tests
 check a smaller flash cache, and are skipped while FLASH_RESIZE is off.
 
