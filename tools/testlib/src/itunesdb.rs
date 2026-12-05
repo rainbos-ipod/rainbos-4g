@@ -83,6 +83,7 @@ fn string_mhod(w: &mut W, kind: u32, text: &str) {
 
 fn strings(t: &Track) -> Vec<(u32, String)> {
     let file_kind = match t.media {
+        Media::Song if t.wav => "WAV audio file",
         Media::Song => "MPEG audio file",
         Media::Book(_) => "AAC audio file",
     };
@@ -108,6 +109,7 @@ fn mhit(w: &mut W, t: &Track) {
     let s = strings(t);
     let start = w.0.len();
     let (file_type, type2, book) = match t.media {
+        Media::Song if t.wav => (u32::from_be_bytes(*b"WAV "), 0, false),
         Media::Song => (u32::from_be_bytes(*b"MP3 "), 1, false),
         Media::Book(_) => (u32::from_be_bytes(*b"M4B "), 0, true),
     };
@@ -242,7 +244,7 @@ mod tests {
     /// Walk the database the way the importer does: by each element's own header and total lengths.
     #[test]
     fn every_element_length_adds_up_and_every_track_is_visible() {
-        let lib = library::build(&Options { tracks: 100, seed: 1, audio: false, audiobooks: true });
+        let lib = library::build(&Options { tracks: 100, seed: 1, audio: false, audiobooks: true, tone_hz: None });
         let db = build(&lib);
         assert_eq!(u32_at(&db, 8) as usize, db.len());
         assert_eq!(u32_at(&db, 0x14), 2);

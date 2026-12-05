@@ -6,6 +6,7 @@
 
 use crate::mp3;
 use crate::mp4::{self, Book};
+use crate::wav;
 use crate::rng::Rng;
 use std::collections::BTreeSet;
 
@@ -55,6 +56,8 @@ pub struct Track {
     pub folder: usize,
     pub file_name: String,
     pub media: Media,
+    /// A song whose file is a PCM WAV rather than an MP3.
+    pub wav: bool,
 }
 
 impl Track {
@@ -84,6 +87,8 @@ pub struct Options {
     pub audio: bool,
     /// Add the audiobook set from [`mp4::standard_set`], with its files.
     pub audiobooks: bool,
+    /// Give every song a 1-second WAV sine of this frequency instead of a silent MP3; implies `audio`.
+    pub tone_hz: Option<u32>,
 }
 
 pub struct Library {
@@ -91,8 +96,9 @@ pub struct Library {
     pub dbid: u64,
     pub tracks: Vec<Track>,
     pub playlists: Vec<Playlist>,
-    /// The one silent MP3 every song uses, when songs have audio.
+    /// The one file every song uses, when songs have audio: a silent MP3, or a WAV tone with `--tone`.
     pub song_audio: Option<Vec<u8>>,
+    pub tone_hz: Option<u32>,
 }
 
 pub struct Counts {
@@ -153,7 +159,16 @@ pub fn build(opts: &Options) -> Library {
         })
         .collect();
 
-    let song_audio = opts.audio.then(|| mp3::silent(1000));
+    let song_audio = match opts.tone_hz {
+        Some(hz) => {
+            let t = wav::tone(hz, 1000);
+            Some((t.bytes, t.length_ms))
+        }
+        None => opts.audio.then(|| mp3::silent(1000)).map(|a| (a.bytes, a.length_ms)),
+    };
+    let wav = opts.tone_hz.is_some();
+    let (bitrate_kbps, sample_rate, ext) =
+        if wav { (wav::BITRATE_KBPS, wav::SAMPLE_RATE, "wav") } else { (mp3::BITRATE_KBPS, mp3::SAMPLE_RATE, "mp3") };
     let mut album_names = BTreeSet::new();
     album_names.insert(BOOK_ALBUM.to_string());
     let mut tracks = Vec::with_capacity(n);
@@ -184,7 +199,7 @@ pub fn build(opts: &Options) -> Library {
                 artist.clone()
             };
             let (length_ms, size_bytes) = match &song_audio {
-                Some(a) => (a.length_ms, a.bytes.len() as u32),
+                Some((bytes, ms)) => (*ms, bytes.len() as u32),
                 None => {
                     let ms = rng.range(120_000, 420_000) as u32;
                     (ms, ms * (mp3::BITRATE_KBPS / 8))
@@ -207,11 +222,12 @@ pub fn build(opts: &Options) -> Library {
                 compilation,
                 length_ms,
                 size: size_bytes,
-                bitrate_kbps: mp3::BITRATE_KBPS,
-                sample_rate: mp3::SAMPLE_RATE,
+                bitrate_kbps,
+                sample_rate,
                 folder: index % FOLDERS,
-                file_name: format!("T{index:06}.mp3"),
+                file_name: format!("T{index:06}.{ext}"),
                 media: Media::Song,
+                wav,
             });
         }
         album_index += 1;
@@ -243,6 +259,7 @@ pub fn build(opts: &Options) -> Library {
                 folder: index % FOLDERS,
                 file_name: book.file_name(),
                 media: Media::Book(*book),
+                wav: false,
             });
         }
     }
@@ -263,7 +280,11 @@ pub fn build(opts: &Options) -> Library {
         });
     }
 
-    Library { name: "iPod".to_string(), dbid: rng.next(), tracks, playlists, song_audio: song_audio.map(|a| a.bytes) }
+    Library { name: "iPod".to_string(), dbid: rng.next(), tracks,
+        playlists,
+        song_audio: song_audio.map(|(bytes, _)| bytes),
+        tone_hz: opts.tone_hz,
+    }
 }
 
 impl Library {
@@ -300,7 +321,11 @@ impl Library {
             c.with_album_artist,
             c.compilations,
             c.playlists,
-            if self.song_audio.is_some() { "silent MP3" } else { "none" },
+            match (self.tone_hz, &self.song_audio) {
+                (Some(hz), _) => format!("{hz} Hz WAV tone"),
+                (None, Some(_)) => "silent MP3".to_string(),
+                (None, None) => "none".to_string(),
+            },
         );
         for t in &self.tracks {
             if let Media::Book(b) = &t.media {

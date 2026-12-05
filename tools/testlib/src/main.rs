@@ -14,6 +14,8 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
   --out <file>          where to write the image
   --seed <n>            names, lengths and ids come from this (default 1)
   --audio               give every song a 1-second silent MP3
+  --tone <hz>           give every song a 1-second WAV sine of <hz> instead, 16-bit stereo 44.1 kHz at
+                        half of full scale
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
   --cluster-bytes <n>   FAT32 cluster size (default 4096)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
@@ -40,7 +42,7 @@ fn run() -> Result<(), String> {
         _ => {}
     }
     let mut opts = ImageOptions {
-        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false },
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None },
         cluster_bytes: 4096,
         volume_mib: 0,
         files: Vec::new(),
@@ -54,6 +56,13 @@ fn run() -> Result<(), String> {
             "--out" => out = Some(PathBuf::from(val()?)),
             "--seed" => opts.library.seed = num(&val()?)?,
             "--audio" => opts.library.audio = true,
+            "--tone" => {
+                let hz = num(&val()?)? as u32;
+                if !(1..22050).contains(&hz) {
+                    return Err("--tone takes a frequency from 1 to 22049 Hz".into());
+                }
+                opts.library.tone_hz = Some(hz);
+            }
             "--audiobooks" => opts.library.audiobooks = true,
             "--cluster-bytes" => opts.cluster_bytes = num(&val()?)? as u32,
             "--volume-mib" => opts.volume_mib = num(&val()?)?,

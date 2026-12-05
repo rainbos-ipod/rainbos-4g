@@ -13,6 +13,7 @@ bytes go in or come out, and the same options always produce the same bytes.
 cargo build --release
 target/release/testlib --tracks 5000 --out lib5000.img
 target/release/testlib --tracks 100 --audio --audiobooks --out books.img --manifest books.txt
+target/release/testlib --tracks 100 --tone 441 --out tone441.img
 target/release/testlib m4b --hours 28 --rate 44100 --channels 2 --out B28H44S.m4b
 target/release/testlib --tracks 100 --add RainbOS/hello.txt=hello.txt --out core.img
 target/release/testlib cat after.img RainbOS/heap.txt
@@ -55,6 +56,12 @@ counts the firmware should show.
 
 Songs have no audio unless you pass `--audio`. With it, every song is the same 1-second silent MP3: MPEG-1
 Layer III frames with zero side information, built without an encoder.
+
+`--tone <hz>` gives every song a 1-second 16-bit stereo PCM WAV at 44.1 kHz instead: a sine of `<hz>` starting at
+phase 0, the same in both channels, with a peak of 16,384 (half of full scale, -6.02 dBFS). The database marks
+the tracks `WAV ` with the kind "WAV audio file". The samples are rounded from `f64::sin`, so the same frequency
+gives the same bytes. rainbow-emu's `--wav` recording checks what the firmware plays from it: stock 3.1.1 plays
+the samples unchanged, but stops each track 1,152 frames short of its end and leaves silence between tracks.
 
 `--audiobooks` adds 21 long `.m4b` files of silent AAC-LC, built bit by bit: 4, 12, 14, 26 and 28 hours, each at
 44.1 and 22.05 kHz, mono and stereo, plus a 4-hour stereo file with a version 1 `mdhd`. The media timescale is the
