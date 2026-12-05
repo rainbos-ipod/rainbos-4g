@@ -1,0 +1,17 @@
+# Stock 3.1.1: Music > Songs > first song, then Now Playing, paused.
+wait 10s
+press select
+wait 1s
+press select
+wait 1s
+turn 14
+turn 5
+press select
+wait 1s
+screenshot songs.png
+press select
+wait 300ms
+screenshot nowplaying.png
+press play
+wait 1s
+screenshot nowplaying-paused.png

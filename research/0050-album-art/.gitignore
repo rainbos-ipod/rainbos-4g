@@ -1,0 +1,5 @@
+# Screens of Apple's interface, frame buffer dumps, test pictures and fetched third-party code stay local.
+runs/
+art/
+build/
+call.fb
