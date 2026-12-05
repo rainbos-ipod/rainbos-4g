@@ -1,0 +1,8 @@
+# Runs hold screenshots and logs of Apple's firmware at work, the clone of rainbow-emu is built here, and the
+# test library is generated. None of it is committed.
+runs/
+target/
+probe/target/
+probe/Cargo.lock
+lib40.*
+__pycache__/
