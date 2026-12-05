@@ -1,0 +1,9 @@
+# Generated: disk images, encoded media, emulator runs and build output. Rebuild them with the README.
+img/
+runs/
+probe/target/
+media/*.wav
+media/*.mp3
+media/*.m4a
+__pycache__/
+eq_dis.txt
