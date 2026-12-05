@@ -1,0 +1,4 @@
+{
+  "name": "setting",
+  "sources": ["setting.c"]
+}

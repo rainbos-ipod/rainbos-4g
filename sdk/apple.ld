@@ -13,6 +13,9 @@ apple_opendir        = 0xa3790; /* (vol, path, 0, 0, 0) -> handle >= 0 or a nega
 apple_readdir        = 0xa2970; /* (handle, buf, chars) -> >= 0 and the next name in buf as UTF-8, < 0 at the end */
 apple_closedir       = 0xa2a90; /* (handle) */
 
+/* Resources. */
+apple_resource       = 0x72a88; /* (type, id) -> the resource in the current context's chain, or 0 */
+
 /* Memory. */
 apple_alloc          = 0xd97b8; /* (bytes, 2) -> block or 0; the 2 is what Apple's own malloc passes */
 apple_free           = 0xd9a50; /* (block) */

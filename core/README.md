@@ -7,7 +7,9 @@ adds the extension loader, the hook framework and the RainbOS API. Milestone M3,
 [ticket 0037](../../rainbow-ipod-installer/issues/initial-research/0037-the-first-memory-fix-chosen-from-the-heap-report.md),
 tells flash from a hard disk and reports the read-ahead cache.
 [Ticket 0054](../../rainbow-ipod-installer/issues/initial-research/0054-a-string-and-menu-item-provider-for-extensions.md)
-adds extension strings and menu items. The core does six things.
+adds extension strings and menu items, and
+[ticket 0046](../../rainbow-ipod-installer/issues/features/0046-how-a-setting-shows-and-changes-its-value.md)
+Settings items that show a value. The core does six things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -16,7 +18,7 @@ adds extension strings and menu items. The core does six things.
 - **Extension loader.** It loads every `.rbx` file in `RainbOS\ext\` and logs what it loaded or refused to
   `RainbOS\load.txt`. See [Extensions](#extensions).
 - **Strings and menu items.** It answers Apple's resource lookups for the strings extensions register, and gives
-  Apple's menu builder a copy of each menu extensions add items to. See [Strings and menu items](#strings-and-menu-items).
+  Apple's menu builder a copy of each menu extensions add items to, Settings included. See [Strings and menu items](#strings-and-menu-items).
 - **Disk type.** Apple's music read-ahead cache asks for 128 blocks of 256 KiB and takes all of the heap but about
   2 MiB. At boot the core reads the disk's model and firmware revision, which Apple keeps from the
   IDENTIFY reply in the ATA device object at `*0x1041fb90`. A disk is a hard disk when the model names Toshiba,
@@ -56,7 +58,7 @@ builders give the same bytes for the same sources and stock binary.
 `test_e2e.py` builds the core and the hello extension, builds a firmware area with the core through
 `rainbow-installer build`, and boots it in `rainbow-emu` on 100-track `testlib` disks that hold
 `RainbOS/hello.txt`. One disk has no extensions. The extension disk holds hello, a second copy of hello, a copy
-marked API 2.1, one cut short and one whose header claims 2^30 relocations. The bad-site disk holds no hello, only
+marked API major 2, one cut short and one whose header claims 2^30 relocations. The bad-site disk holds no hello, only
 a copy expecting another instruction at its site and one hooking its site twice. It boots the extension disk with
 and without Menu and Play held from reset, the bad-site disk, and the plain disk on battery and on USB power. Each
 of those runs opens Settings, About and saves the screen. A sixth run boots a disk holding hello and the
@@ -65,7 +67,9 @@ and runs on through two more ticks; a seventh boots the disk that run saved, as 
 An eighth boots a disk holding hello and [Album Artists](../extensions/album-artists/), which each add an item to
 Music, goes to the end of Music and chooses hello's item; the test checks the core's log line for the menu, the
 screen against a hash recorded from a run checked by eye, and hello's line for the choice. A ninth does the same
-with French chosen.
+with French chosen. A tenth boots a disk holding [`research/0046-setting-item`](../research/0046-setting-item/),
+which adds an On/Off item to Settings, chooses the item once, and checks the screens before and after against
+recorded hashes and the file the stub saves.
 The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after the seventh run, back off each disk with
 `testlib cat`, checks that the reports keep ticking after the presses, that `load.txt` holds the three
 `chosen` lines and that the next boot keeps both files whole, checks the About screen's Version row against the hash of the row hello draws, recorded from a
@@ -87,7 +91,7 @@ that matters. The results are in the installer repository's
 | What | Where |
 |---|---|
 | Code and initialised data | `0x356f20` up, appended to `osos`; Apple's code runs at its image offsets through the alias at 0 |
-| `.bss`, about 41 KiB | after the code, not in the image; the first hook zeroes it, because nothing reloads it on a warm reset |
+| `.bss`, about 42 KiB | after the code, not in the image; the first hook zeroes it, because nothing reloads it on a warm reset |
 | Apple's functions | bound by address in the symbol file [`sdk/apple.ld`](../sdk/apple.ld), addresses only |
 | Extensions | in the heap, one block each for the image, its `.bss` and its trampolines |
 
@@ -198,10 +202,11 @@ which rules out a split between data and instruction caches but not that. After 
 cache as Apple's flush at `0x6696c` does and then discards it, as Rockbox's `commit_discard_idcache` does, with
 interrupts off (`core_sync_code`). The emulator does not model the cache, so only the player can show this works.
 
-**The API, 1.1.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
+**The API, 1.2.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
 `register_function`, which gives a C function a global ID from `0x1000` up; `patch_word`, which replaces a
-word in Apple's image only if it holds what the caller expects; and, new in 1.1, `register_string` and
-`add_menu_item`, described under [Strings and menu items](#strings-and-menu-items). A menu item whose action word is the tagged ID,
+word in Apple's image only if it holds what the caller expects; new in 1.1, `register_string` and
+`add_menu_item`; and new in 1.2, `register_value` and `add_setting`. The last four are described under
+[Strings and menu items](#strings-and-menu-items). A menu item whose action word is the tagged ID,
 `RAINBOS_TAG_ID(id)`, calls the function: the lookup hook builds a function object for it on each lookup with
 `0x12e894`, the constructor Apple's lookup uses for its own native functions, and Apple releases it as it releases
 its own. [`research/0035-menu-function`](../research/0035-menu-function/) measured that.
@@ -225,7 +230,18 @@ the answer, `0x755d8`, so it sees every lookup in every chain, with Apple's answ
   Apple numbers them from `0x307`. The core logs `menu 0x25ee: 2 of 2 items added, 10 items`; an item whose
   `after` matches no item is left out and the line says so. A menu whose items are not 40 bytes each, or that
   would pass 24 items, stays Apple's.
-- **Limits.** 256 strings, 32 added items, 4 menus. Calls past them return 0 or -1. Add strings and items
+- **Settings items.** Apple's Settings items show a value on their right by looking `'Str '` up with the ID in
+  the item's word 6, which Apple's settings object answers with the current value's text.
+  `register_value(value)` gives an ID from the same block whose text changes: at each lookup the core calls
+  `value()`, which returns a string ID, Apple's such as `RAINBOS_STR_ON` and `RAINBOS_STR_OFF` or the
+  extension's own, and answers with that string's text, in the chosen language if it is Apple's.
+  `add_setting(after, action, label, value)` adds an item to Settings, `Menu 0x278d`: a copy of the item whose
+  value ID is `after`, one of the `RAINBOS_SETTING_` IDs in `rainbos.h`, placed after it, with the action,
+  label and value ID given. Selecting the item runs the action, and Apple redraws the row afterwards, so the
+  action only changes the value. Where the value is kept is the extension's business; Apple's Preferences file
+  can't hold it. See [the stub](../research/0046-setting-item/) and
+  [the findings](../../rainbow-ipod-installer/docs/research/settings-items.md).
+- **Limits.** 256 strings and values, 32 added items, 4 menus. Calls past them return 0 or -1. Add strings and items
   from `rainbos_init`, which runs before boot builds the menus; a menu added to after that is not rebuilt.
 
 Extensions no longer hook `0x755d8`: the core holds it, so `apple.ld` no longer names it as a site.
@@ -236,15 +252,15 @@ Extensions no longer hook `0x755d8`: the core holds it, so `apple.ld` no longer 
 only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; see [Earlier boots](#where-it-runs).
 
 ```text
-RainbOS 4G loader, API 1.1
+RainbOS 4G loader, API 1.2
 refuse BIG.RBX: its header gives sizes the loader does not accept
 refuse CUT.RBX: the file is shorter than its header says, 204 bytes
-load HELLO.RBX: API 1.1, 1 hook, 428 bytes at 0x11f2bbf8
+load HELLO.RBX: API 1.2, 1 hook, 428 bytes at 0x11f2bbf8
 hello: the About screen's version reads RainbOS
 hello: Music ends with Hello
 hook about_version at 0x766c4
 refuse HELLO2.RBX: about_version at 0x766c4 is taken by HELLO.RBX
-refuse API2.RBX: built for API 2.1, the core has 1.1
+refuse API2.RBX: built for API 2.2, the core has 1.2
 menu 0x25ee: 1 of 1 item added, 9 items
 ```
 

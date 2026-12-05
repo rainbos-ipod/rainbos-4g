@@ -22,6 +22,7 @@ extern int apple_closedir(int dir);
 extern void *apple_alloc(u32 bytes, int how);
 extern void apple_free(void *block);
 extern u32 *apple_new_function(u32 parent, rainbos_function entry, u32 nargs, u32 flags, u32 scope, u32 tagged_id);
+extern u32 apple_resource(u32 type, int id);
 
 /* hooks.S */
 extern void core_sync_code(void);
@@ -112,11 +113,15 @@ static const char LOAD_PATH[] = "RainbOS\\load.txt";
 #define ITEM_SIZE 0x24
 #define ITEM_ACTION 3
 #define ITEM_LABEL 5
+/* What a Settings item shows on its right: Apple looks 'Str ' up with this ID for the value text (ticket 0046). */
+#define ITEM_VALUE 6
 #define ITEM_LABEL_AGAIN 8
 /* At most 32: edit_menu marks the edits it has applied in one word. */
 #define MAX_ITEM_EDITS 32
 #define MAX_EDITED_MENUS 4
 #define MAX_MENU_ITEMS 24
+/* Settings, whose items show a value. */
+#define SETTINGS_MENU 0x278d
 
 /* The container core/build_ext.py writes. */
 #define RBX_MAGIC 0x31584252u
@@ -175,9 +180,13 @@ static u32 n_functions;
  * extensions load and used only once menus_ready is set after the loader, so every edit is in before any menu
  * is built. Each menu in menu_ids has the slot of the same index in edited_menus, built at its first lookup. */
 static const char *strings[MAX_STRINGS];
+/* A string registered with register_value has its function here and no text. */
+static rainbos_value values[MAX_STRINGS];
 static u32 n_strings;
+/* An edit with a value matches its `after` against an item's value ID instead of its action, and sets the value
+ * ID of the item it adds. */
 static struct {
-    u32 menu, after, action, label;
+    u32 menu, after, action, label, value;
 } item_edits[MAX_ITEM_EDITS];
 static u32 n_item_edits;
 static u32 menu_ids[MAX_EDITED_MENUS];
@@ -657,7 +666,19 @@ static unsigned api_register_string(const char *text)
     return FIRST_STRING_ID + n;
 }
 
-static int api_add_menu_item(unsigned menu, u32 after, u32 action, unsigned label)
+static unsigned api_register_value(rainbos_value value)
+{
+    u32 n = n_strings;
+    if (n == MAX_STRINGS || !value)
+        return 0;
+    strings[n] = 0;
+    values[n] = value;
+    __asm__ volatile("" ::: "memory");
+    n_strings = n + 1;
+    return FIRST_STRING_ID + n;
+}
+
+static int add_item(unsigned menu, u32 after, u32 action, unsigned label, unsigned value)
 {
     u32 n = n_item_edits, slot = 0;
     while (slot < n_menu_ids && menu_ids[slot] != menu)
@@ -675,13 +696,24 @@ static int api_add_menu_item(unsigned menu, u32 after, u32 action, unsigned labe
     item_edits[n].after = after;
     item_edits[n].action = action;
     item_edits[n].label = label & 0xffff;
+    item_edits[n].value = value & 0xffff;
     n_item_edits = n + 1;
     return 0;
 }
 
+static int api_add_menu_item(unsigned menu, u32 after, u32 action, unsigned label)
+{
+    return add_item(menu, after, action, label, 0);
+}
+
+static int api_add_setting(unsigned after, u32 action, unsigned label, unsigned value)
+{
+    return value ? add_item(SETTINGS_MENU, after, action, label, value) : -1;
+}
+
 static const struct rainbos_api api = {
     RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
-    api_register_string, api_add_menu_item,
+    api_register_string, api_add_menu_item, api_register_value, api_add_setting,
 };
 
 /* Formats v at p, for log lines written outside the boot task, which must not share `line`. */
@@ -750,13 +782,16 @@ static void edit_menu(u32 slot, const u32 *stock)
         memcpy(at, item, ITEM_WORDS * 4);
         at += ITEM_WORDS;
         for (u32 e = 0; e < n_item_edits; e++) {
-            if (item_edits[e].menu != id || item_edits[e].after != item[ITEM_ACTION] || (used >> e & 1))
+            u32 key = item_edits[e].value ? item[ITEM_VALUE] : item[ITEM_ACTION];
+            if (item_edits[e].menu != id || item_edits[e].after != key || (used >> e & 1))
                 continue;
             used |= 1u << e;
             memcpy(at, item, ITEM_WORDS * 4);
             at[ITEM_ACTION] = item_edits[e].action;
             at[ITEM_LABEL] = (++code << 16) | item_edits[e].label;
             at[ITEM_LABEL_AGAIN] = item_edits[e].label;
+            if (item_edits[e].value)
+                at[ITEM_VALUE] = item_edits[e].value;
             at += ITEM_WORDS;
             added++;
         }
@@ -778,10 +813,21 @@ static void edit_menu(u32 slot, const u32 *stock)
         p = dec_at(p, edits);
         p = text_at(p, edits == 1 ? " item added, " : " items added, ");
         p = dec_at(p, count + added);
-        p = text_at(p, added == edits ? " items\n" : " items; the rest name an action the menu lacks\n");
+        p = text_at(p, added == edits ? " items\n" : " items; the rest name an item the menu lacks\n");
     }
     *p = 0;
     log_text(note);
+}
+
+/* The text of a value string: the string its function names, Apple's or a registered one, looked up again so
+ * that Apple's are in the chosen language. A value naming another value string gets no text, so lookups can't
+ * nest further. */
+static u32 value_text(u32 n)
+{
+    u32 id = values[n]() & 0xffff, m = id - FIRST_STRING_ID;
+    if (m < *(volatile u32 *)&n_strings)
+        return values[m] ? 0 : (u32)strings[m];
+    return id ? apple_resource(TYPE_STR, (short)id) : 0;
 }
 
 /* Called from hook_resource at the exit of Apple's resource lookup, 0x75584, before it returns *result: 0 if
@@ -794,7 +840,7 @@ void core_resource(u32 type, u32 id, u32 *result)
     if (type == TYPE_STR) {
         u32 n = id - FIRST_STRING_ID;
         if (!*result && n < *(volatile u32 *)&n_strings)
-            *result = (u32)strings[n];
+            *result = values[n] ? value_text(n) : (u32)strings[n];
     } else if (type == TYPE_MENU && *result && *(volatile u32 *)&menus_ready) {
         for (u32 slot = 0; slot < n_menu_ids; slot++) {
             if (menu_ids[slot] != id)
