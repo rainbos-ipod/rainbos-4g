@@ -6,13 +6,15 @@
 Builds the core and the hello extension, builds a firmware area with the core through the installer's command
 line, and boots it in rainbow-emu on 100-track testlib disks holding RainbOS/hello.txt. One disk has no
 extensions. The extension disk holds, in RainbOS/ext, hello, a second copy of hello that hooks the same site, a
-copy marked API 2.0, and two malformed copies: one cut short and one whose header claims 2^30 relocations. The
+copy marked API 2.1, and two malformed copies: one cut short and one whose header claims 2^30 relocations. The
 bad-site disk holds no hello, only a copy expecting another instruction at its site and a copy that hooks its
 site twice. The runs: the extension disk with and without Menu+Play held from reset, the bad-site disk, the plain
 disk, and the plain disk on USB power. Each run opens the About screen and saves it; the test reads
 RainbOS/heap.txt and RainbOS/load.txt back off each disk. A sixth run boots a disk holding hello and the
 research/0035-menu-function extension, chooses Music, Composers three times and runs on through two more ticks; a
-seventh boots the disk it saved and checks that heap1.txt and load1.txt keep that session's logs. Needs Apple's
+seventh boots the disk it saved and checks that heap1.txt and load1.txt keep that session's logs. An eighth boots a
+disk holding hello and Album Artists, which both add an item to Music through the core, goes to the end of Music
+and chooses hello's item; a ninth does the same with French chosen. Needs Apple's
 Firmware-4.3.1.1, which is not in this repository, and built copies of rainbow-emu, the installer and testlib.
 paths.py finds them, through these variables:
 
@@ -47,11 +49,23 @@ RUN = ("wait 12s\npress select\nwait 1s\nturn 9\nwait 500ms\nturn 9\nwait 500ms\
 # Both start with the same 2 s, so that the screens they save can be compared.
 HELD = "down menu\ndown play\nwait 2s\nup menu\nup play\n" + RUN
 PLAIN = "wait 2s\n" + RUN
-# Choose English, then Music, highlight Composers and choose it 3 times, ending about 17 s after reset; then keep
-# running through the ticks at about 20 s and 30 s.
-MENU = ("wait 12s\npress select\nwait 1s\npress select\nwait 1s\n" + "turn 9\nwait 300ms\n" * 5 + "turn -9\nwait 300ms\n"
+# Choose English, then Music; spend the wheel's first four positions, then go down six rows to Composers, five
+# positions a row, and choose it 3 times, ending about 17 s after reset; then keep running through the ticks at
+# about 20 s and 30 s.
+MENU = ("wait 12s\npress select\nwait 1s\npress select\nwait 1s\nturn 4\nwait 300ms\n" + "turn 5\nwait 300ms\n" * 6
         + "press select\nwait 1s\n" * 3 + "screenshot composers.png\nwait 15s\n")
 MENU_PRESSES_MS = 17_000
+# Choose English, then Music; spend the wheel's first four positions, then go to the end of Music, past its ten
+# rows, five positions a row; choose the last row.
+ITEMS = ("wait 12s\npress select\nwait 1s\npress select\nwait 1s\nturn 4\nwait 300ms\n" + "turn 5\nwait 300ms\n" * 12
+         + "screenshot music-end.png\npress select\nwait 1500ms\nwait 2s\n")
+# The same in French, sixth on the language screen: four dead positions and five rows of five.
+ITEMS_FRENCH = ITEMS.replace("wait 12s\npress select\n", "wait 12s\nturn 29\nwait 500ms\npress select\n", 1)
+# The end of Music with both extensions: Songs, Podcasts, Genres, Composers, Audiobooks and Hello, with Hello
+# highlighted. The SHA-256 of the screen's 128 rows, recorded from a run whose screenshot was checked by eye.
+MUSIC_END_SCREEN = "32d2bbbc4596e68e11596d82e8706a1ffbe65b3567c7aa85805a5963c05b77c3"
+# In French: Morceaux, Podcasts, Genres, Compositeurs, Livres audio and Hello under Musique, Hello highlighted.
+MUSIC_END_FRENCH = "d1b11b72f4da40b459aa15092a50c90089c6d51f3ea06ebe35125fa0055fcecf"
 # The next boot of the same disk, left until its first tick, as when a try at disk mode boots the menus instead.
 AGAIN = "wait 12s\n"
 # The container: API major at 4, hook count at 0x14, relocation count at 0x18, hooks of 36 bytes from 0x30, each
@@ -121,6 +135,7 @@ class CoreInEmulator(unittest.TestCase):
         patch = REPO / "build/core/rainbos-core.json"
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, REPO / "extensions/hello")
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "research/0035-menu-function")
+        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "extensions/album-artists")
         hello = (REPO / "build/ext/hello.rbx").read_bytes()
         cls.stock_site = struct.unpack_from("<I", hello, FIRST_HOOK_EXPECT_AT)[0]
         api2 = bytearray(hello)
@@ -151,7 +166,8 @@ class CoreInEmulator(unittest.TestCase):
         run(TESTLIB, "--tracks", 100, "--add", f"RainbOS/hello.txt={WORK / 'hello.txt'}", "--out", disk)
         # testlib lists a folder by name, so the malformed copies come before hello and find its site free.
         disks = {"ext": ("big.rbx", "cut.rbx", "hello.rbx", "hello2.rbx", "api2.rbx"),
-                 "bad": ("badsite.rbx", "twice.rbx"), "menu": ("hello.rbx", "menu.rbx")}
+                 "bad": ("badsite.rbx", "twice.rbx"), "menu": ("hello.rbx", "menu.rbx"),
+                 "items": ("album-artists.rbx", "hello.rbx")}
         for d, names in disks.items():
             run(TESTLIB, "--tracks", 100, "--add", f"RainbOS/hello.txt={WORK / 'hello.txt'}",
                 *(a for n in names for a in ("--add", f"RainbOS/ext/{n}={WORK / n}")), "--out", WORK / f"lib100-{d}.img")
@@ -186,7 +202,9 @@ class CoreInEmulator(unittest.TestCase):
         runs = {name: start(name, script, power, disk) for name, script, power, disk in (
             ("held", HELD, "battery", ext_disk), ("ext", PLAIN, "battery", ext_disk), ("bad", PLAIN, "battery", bad_disk),
             ("plain", PLAIN, "battery", disk), ("usb", PLAIN, "usb", disk),
-            ("menu", MENU, "battery", WORK / "lib100-menu.img"))}
+            ("menu", MENU, "battery", WORK / "lib100-menu.img"),
+            ("items", ITEMS, "battery", WORK / "lib100-items.img"),
+            ("french", ITEMS_FRENCH, "battery", WORK / "lib100-items.img"))}
         for name, p in runs.items():
             finish(name, p)
         if (WORK / "menu.img").exists():
@@ -222,7 +240,7 @@ class CoreInEmulator(unittest.TestCase):
         self.assertIsNone(self.reports["usb"], self.reports["usb"])
 
     def test_the_extension_loads_and_the_about_screen_shows_rainbos(self):
-        self.assertRegex(self.load("ext"), r"(?im)^load hello2?\.rbx: API 1\.0, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
+        self.assertRegex(self.load("ext"), r"(?im)^load hello2?\.rbx: API 1\.1, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
         self.assertIn("hook about_version at 0x766c4", self.load("ext"))
         self.assertEqual(version_row(self.about("ext")), VERSION_ROW_RAINBOS)
 
@@ -248,7 +266,7 @@ class CoreInEmulator(unittest.TestCase):
         self.assertRegex(load, rf"(?im)^refuse {second}: about_version at 0x766c4 is taken by {first.group(1)}$")
 
     def test_an_extension_built_for_another_api_major_version_is_refused(self):
-        self.assertRegex(self.load("ext"), r"(?im)^refuse api2\.rbx: built for API 2\.0, the core has 1\.0$")
+        self.assertRegex(self.load("ext"), r"(?im)^refuse api2\.rbx: built for API 2\.1, the core has 1\.1$")
 
     def test_malformed_containers_are_refused_without_a_crash(self):
         load = self.load("ext")
@@ -282,6 +300,20 @@ class CoreInEmulator(unittest.TestCase):
             self.assertIsNotNone(self.files["again", path], f"no RainbOS/{path}\n{self.logs['again']}")
         self.assertEqual(self.files["again", "load1.txt"], load)
         self.assertEqual(self.files["again", "heap1.txt"], report)
+
+    def test_two_extensions_add_items_to_one_menu_through_the_core(self):
+        load = self.load("items")
+        self.assertIn("album-artists: Music has Album Artists after Artists", load)
+        self.assertIn("hello: Music ends with Hello", load)
+        self.assertIn("menu 0x25ee: 2 of 2 items added, 10 items", load)
+        self.assertEqual(screen_rows((WORK / "items/music-end.png").read_bytes(), range(128)), MUSIC_END_SCREEN)
+        self.assertIn("hello: Hello chosen", load)
+
+    def test_extension_strings_show_with_another_language_chosen(self):
+        load = self.load("french")
+        self.assertIn("menu 0x25ee: 2 of 2 items added, 10 items", load)
+        self.assertEqual(screen_rows((WORK / "french/music-end.png").read_bytes(), range(128)), MUSIC_END_FRENCH)
+        self.assertIn("hello: Hello chosen", load)
 
     def test_the_report_samples_boot_import_and_ticks_with_plausible_values(self):
         report = self.report("plain")

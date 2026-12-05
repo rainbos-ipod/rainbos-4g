@@ -35,6 +35,26 @@ HOOK hook_import, core_import, add r0, sp, #0x64
 @ the parse driver and most of Apple's file access.
 HOOK hook_event, core_event, ldr r4, [r5, #0x20]
 
+@ The resource lookup 0x75584 at its exit, before it loads the result: r5 the type, r6 the ID, and the result at
+@ sp + 4, 0 if nothing in the chain answered. core_resource(type, id, &result) may replace the result. The
+@ function pushed lr on entry and pops pc, so lr is free here.
+    .global hook_resource
+hook_resource:
+    stmfd   sp!, {r0-r4, r12, lr}
+    mrs     r4, cpsr
+    stmfd   sp!, {r4}
+    mov     r0, r5
+    mov     r1, r6
+    add     r2, sp, #(8 * 4 + 4)
+    bl      core_resource
+    ldmfd   sp!, {r4}
+    msr     cpsr_f, r4
+    ldmfd   sp!, {r0-r4, r12, lr}
+    .global hook_resource_displaced
+hook_resource_displaced:
+    ldr     r0, [sp, #4]
+    mov     pc, lr
+
 @ The script engine's global lookup, 0x949d0, at its not-found exit. A `b` replaces the exit's first instruction,
 @ so this runs the whole exit: it asks the core for a function object for the ID, and stores that, or nil as the
 @ stock exit does, in the caller's slot. Registers as the lookup leaves them: r4 the slot, r5 the found flag, r6

@@ -48,12 +48,12 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 
 ## Contents today
 
-- [`core/`](core/): the RainbOS core: a safe-boot check, a heap report on the data volume, and the extension
-  loader, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
+- [`core/`](core/): the RainbOS core: a safe-boot check, a heap report on the data volume, the extension
+  loader, and extension strings and menu items, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
 - [`sdk/`](sdk/): the extension interface: `rainbos.h`, the API, and `apple.ld`, the symbol file of Apple's
   functions and the named hook sites.
 - [`extensions/`](extensions/): the project's extensions. `hello` shows "RainbOS" as the version on the About
-  screen. `album-artists` adds Album Artists to the Music menu, which lists the library by the album artist tag,
+  screen and ends Music with a Hello item. `album-artists` adds Album Artists to the Music menu, which lists the library by the album artist tag,
   with its own end-to-end test.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and

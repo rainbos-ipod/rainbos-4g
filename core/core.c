@@ -98,6 +98,26 @@ static const char LOAD_PATH[] = "RainbOS\\load.txt";
 #define FIRST_EXT_ID 0x1000
 #define MAX_FUNCTIONS 64
 
+/* Resource types as the lookup 0x75584 takes them. */
+#define TYPE_STR 0x53747220u  /* 'Str ' */
+#define TYPE_MENU 0x4d656e75u /* 'Menu' */
+/* Extension strings take IDs from here, a block no resource file or code uses (ticket 0054). A menu item holds a
+ * label's ID in 16 bits. */
+#define FIRST_STRING_ID 0x7a00
+#define MAX_STRINGS 256
+/* A Menu resource is a count and then items of ten words: a size word of 0x24, the kind, the item class's
+ * function, the action, a word, a position code over the label's ID, three words, and the label's ID again.
+ * Every menu numbers its items' position codes from 0x307. */
+#define ITEM_WORDS 10
+#define ITEM_SIZE 0x24
+#define ITEM_ACTION 3
+#define ITEM_LABEL 5
+#define ITEM_LABEL_AGAIN 8
+/* At most 32: edit_menu marks the edits it has applied in one word. */
+#define MAX_ITEM_EDITS 32
+#define MAX_EDITED_MENUS 4
+#define MAX_MENU_ITEMS 24
+
 /* The container core/build_ext.py writes. */
 #define RBX_MAGIC 0x31584252u
 #define RBX_HEADER_BYTES 0x30
@@ -151,6 +171,22 @@ static u32 line_len;
  * publishes it. */
 static rainbos_function functions[MAX_FUNCTIONS];
 static u32 n_functions;
+/* The resource lookup reads the strings from any task, published the same way. Menu item edits are added while
+ * extensions load and used only once menus_ready is set after the loader, so every edit is in before any menu
+ * is built. Each menu in menu_ids has the slot of the same index in edited_menus, built at its first lookup. */
+static const char *strings[MAX_STRINGS];
+static u32 n_strings;
+static struct {
+    u32 menu, after, action, label;
+} item_edits[MAX_ITEM_EDITS];
+static u32 n_item_edits;
+static u32 menu_ids[MAX_EDITED_MENUS];
+static u32 n_menu_ids;
+static struct {
+    u32 stock; /* Apple's menu the copy was built from, 0 until built */
+    u32 words[1 + MAX_MENU_ITEMS * ITEM_WORDS];
+} edited_menus[MAX_EDITED_MENUS];
+static u32 menus_ready;
 /* Every site an extension has hooked, and which extension hooked it. */
 static struct {
     u32 address;
@@ -610,9 +646,169 @@ static int api_patch_word(u32 offset, u32 expect, u32 value)
     return 0;
 }
 
+static unsigned api_register_string(const char *text)
+{
+    u32 n = n_strings;
+    if (n == MAX_STRINGS || !text)
+        return 0;
+    strings[n] = text;
+    __asm__ volatile("" ::: "memory");
+    n_strings = n + 1;
+    return FIRST_STRING_ID + n;
+}
+
+static int api_add_menu_item(unsigned menu, u32 after, u32 action, unsigned label)
+{
+    u32 n = n_item_edits, slot = 0;
+    while (slot < n_menu_ids && menu_ids[slot] != menu)
+        slot++;
+    if (n == MAX_ITEM_EDITS || slot == MAX_EDITED_MENUS) {
+        put("refuse menu item for ");
+        put_hex(menu);
+        put(": the core's table is full");
+        end_log();
+        return -1;
+    }
+    if (slot == n_menu_ids)
+        menu_ids[n_menu_ids++] = menu;
+    item_edits[n].menu = menu;
+    item_edits[n].after = after;
+    item_edits[n].action = action;
+    item_edits[n].label = label & 0xffff;
+    n_item_edits = n + 1;
+    return 0;
+}
+
 static const struct rainbos_api api = {
     RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
+    api_register_string, api_add_menu_item,
 };
+
+/* Formats v at p, for log lines written outside the boot task, which must not share `line`. */
+static char *hex_at(char *p, u32 v)
+{
+    int shift = 28;
+    *p++ = '0';
+    *p++ = 'x';
+    while (shift > 0 && !(v >> shift))
+        shift -= 4;
+    for (; shift >= 0; shift -= 4)
+        *p++ = "0123456789abcdef"[(v >> shift) & 15];
+    return p;
+}
+
+static char *dec_at(char *p, u32 v)
+{
+    char digits[10];
+    u32 n = 0;
+    do
+        digits[n++] = (char)('0' + v % 10);
+    while (v /= 10);
+    while (n)
+        *p++ = digits[--n];
+    return p;
+}
+
+static char *text_at(char *p, const char *t)
+{
+    while (*t)
+        *p++ = *t++;
+    return p;
+}
+
+/* Turns IRQ and FIQ off and returns the flags to give irq_restore. */
+static u32 irq_off(void)
+{
+    u32 cpsr, off;
+    __asm__ volatile("mrs %0, cpsr\n\torr %1, %0, #0xc0\n\tmsr cpsr_c, %1" : "=r"(cpsr), "=r"(off)::"memory");
+    return cpsr;
+}
+
+static void irq_restore(u32 cpsr) { __asm__ volatile("msr cpsr_c, %0" ::"r"(cpsr) : "memory"); }
+
+/* Builds slot's menu from Apple's `stock` with every edit for it, each after the first item with its `after`
+ * action, and logs the outcome. A menu whose items are not the shape the edits expect, or that would grow past
+ * MAX_MENU_ITEMS, is left as Apple's: its copy's count stays 0. */
+static void edit_menu(u32 slot, const u32 *stock)
+{
+    u32 id = menu_ids[slot], count = stock[0], edits = 0, code = 0, added = 0, used = 0, fits = 1;
+    u32 *out = edited_menus[slot].words, *at = out + 1;
+    char note[112], *p;
+    for (u32 e = 0; e < n_item_edits; e++)
+        edits += item_edits[e].menu == id;
+    if (count > MAX_MENU_ITEMS || count + edits > MAX_MENU_ITEMS)
+        fits = 0;
+    for (u32 i = 0; fits && i < count; i++) {
+        const u32 *item = stock + 1 + i * ITEM_WORDS;
+        if (item[0] != ITEM_SIZE)
+            fits = 0;
+        else if (item[ITEM_LABEL] >> 16 > code)
+            code = item[ITEM_LABEL] >> 16;
+    }
+    for (u32 i = 0; fits && i < count; i++) {
+        const u32 *item = stock + 1 + i * ITEM_WORDS;
+        memcpy(at, item, ITEM_WORDS * 4);
+        at += ITEM_WORDS;
+        for (u32 e = 0; e < n_item_edits; e++) {
+            if (item_edits[e].menu != id || item_edits[e].after != item[ITEM_ACTION] || (used >> e & 1))
+                continue;
+            used |= 1u << e;
+            memcpy(at, item, ITEM_WORDS * 4);
+            at[ITEM_ACTION] = item_edits[e].action;
+            at[ITEM_LABEL] = (++code << 16) | item_edits[e].label;
+            at[ITEM_LABEL_AGAIN] = item_edits[e].label;
+            at += ITEM_WORDS;
+            added++;
+        }
+    }
+    out[0] = fits ? count + added : 0;
+    edited_menus[slot].stock = (u32)stock;
+
+    p = hex_at(text_at(note, "menu "), id);
+    if (!fits) {
+        p = text_at(p, ": left as Apple's; its ");
+        p = dec_at(p, count);
+        p = text_at(p, " items and ");
+        p = dec_at(p, edits);
+        p = text_at(p, " added are not a menu the core can edit\n");
+    } else {
+        p = text_at(p, ": ");
+        p = dec_at(p, added);
+        p = text_at(p, " of ");
+        p = dec_at(p, edits);
+        p = text_at(p, edits == 1 ? " item added, " : " items added, ");
+        p = dec_at(p, count + added);
+        p = text_at(p, added == edits ? " items\n" : " items; the rest name an action the menu lacks\n");
+    }
+    *p = 0;
+    log_text(note);
+}
+
+/* Called from hook_resource at the exit of Apple's resource lookup, 0x75584, before it returns *result: 0 if
+ * nothing in the chain answered. Answers the strings extensions registered, and swaps in edited menus. Apple looks
+ * resources up from early in boot, before the parse driver, and from several tasks; a menu is built with
+ * interrupts off, so two tasks can't build one slot at once. */
+void core_resource(u32 type, u32 id, u32 *result)
+{
+    init();
+    if (type == TYPE_STR) {
+        u32 n = id - FIRST_STRING_ID;
+        if (!*result && n < *(volatile u32 *)&n_strings)
+            *result = (u32)strings[n];
+    } else if (type == TYPE_MENU && *result && *(volatile u32 *)&menus_ready) {
+        for (u32 slot = 0; slot < n_menu_ids; slot++) {
+            if (menu_ids[slot] != id)
+                continue;
+            u32 flags = irq_off();
+            if (!edited_menus[slot].stock)
+                edit_menu(slot, (const u32 *)*result);
+            irq_restore(flags);
+            if (edited_menus[slot].stock == *result && edited_menus[slot].words[0])
+                *result = (u32)edited_menus[slot].words;
+            return;
+        }
+    }
+}
 
 /* Called from hook_lookup for every global ID the script engine does not know. Apple builds a new function object
  * on every lookup of its own functions, and the caller releases it, so this builds one per lookup too, with the
@@ -947,6 +1143,7 @@ void core_boot(u32 driver)
         return;
     boot();
     load_extensions();
+    menus_ready = 1;
     sample("boot");
     keep_earlier_boots();
     write_report();

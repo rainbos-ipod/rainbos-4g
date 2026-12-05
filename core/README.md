@@ -5,7 +5,9 @@ is the smallest core that proves the build, the write and the recovery, and take
 Milestone M2, [ticket 0035](../../rainbow-ipod-installer/issues/initial-research/0035-extension-loader-hooks-and-a-first-trivial-extension.md),
 adds the extension loader, the hook framework and the RainbOS API. Milestone M3,
 [ticket 0037](../../rainbow-ipod-installer/issues/initial-research/0037-the-first-memory-fix-chosen-from-the-heap-report.md),
-tells flash from a hard disk and reports the read-ahead cache. The core does five things.
+tells flash from a hard disk and reports the read-ahead cache.
+[Ticket 0054](../../rainbow-ipod-installer/issues/initial-research/0054-a-string-and-menu-item-provider-for-extensions.md)
+adds extension strings and menu items. The core does six things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -13,6 +15,8 @@ tells flash from a hard disk and reports the read-ahead cache. The core does fiv
   held, the loader loads nothing.
 - **Extension loader.** It loads every `.rbx` file in `RainbOS\ext\` and logs what it loaded or refused to
   `RainbOS\load.txt`. See [Extensions](#extensions).
+- **Strings and menu items.** It answers Apple's resource lookups for the strings extensions register, and gives
+  Apple's menu builder a copy of each menu extensions add items to. See [Strings and menu items](#strings-and-menu-items).
 - **Disk type.** Apple's music read-ahead cache asks for 128 blocks of 256 KiB and takes all of the heap but about
   2 MiB. At boot the core reads the disk's model and firmware revision, which Apple keeps from the
   IDENTIFY reply in the ATA device object at `*0x1041fb90`. A disk is a hard disk when the model names Toshiba,
@@ -43,7 +47,7 @@ python3 core/test_e2e.py
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
 replaces, so the patch holds no Apple bytes. `--stock` also checks the hook sites against the stock binary. The
-core is about 11 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
+core is about 16 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
 `0x367800` on a player that still has Apple's layout.
 
 `build_ext.py` builds an extension folder into `build/ext/<name>.rbx`; see [Extensions](#extensions). Both
@@ -52,12 +56,16 @@ builders give the same bytes for the same sources and stock binary.
 `test_e2e.py` builds the core and the hello extension, builds a firmware area with the core through
 `rainbow-installer build`, and boots it in `rainbow-emu` on 100-track `testlib` disks that hold
 `RainbOS/hello.txt`. One disk has no extensions. The extension disk holds hello, a second copy of hello, a copy
-marked API 2.0, one cut short and one whose header claims 2^30 relocations. The bad-site disk holds no hello, only
+marked API 2.1, one cut short and one whose header claims 2^30 relocations. The bad-site disk holds no hello, only
 a copy expecting another instruction at its site and one hooking its site twice. It boots the extension disk with
 and without Menu and Play held from reset, the bad-site disk, and the plain disk on battery and on USB power. Each
 of those runs opens Settings, About and saves the screen. A sixth run boots a disk holding hello and the
 [`research/0035-menu-function`](../research/0035-menu-function/) extension, chooses Music, Composers three times
 and runs on through two more ticks; a seventh boots the disk that run saved, as a missed try at disk mode would.
+An eighth boots a disk holding hello and [Album Artists](../extensions/album-artists/), which each add an item to
+Music, goes to the end of Music and chooses hello's item; the test checks the core's log line for the menu, the
+screen against a hash recorded from a run checked by eye, and hello's line for the choice. A ninth does the same
+with French chosen.
 The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after the seventh run, back off each disk with
 `testlib cat`, checks that the reports keep ticking after the presses, that `load.txt` holds the three
 `chosen` lines and that the next boot keeps both files whole, checks the About screen's Version row against the hash of the row hello draws, recorded from a
@@ -79,11 +87,11 @@ that matters. The results are in the installer repository's
 | What | Where |
 |---|---|
 | Code and initialised data | `0x356f20` up, appended to `osos`; Apple's code runs at its image offsets through the alias at 0 |
-| `.bss`, about 15 KiB | after the code, not in the image; the first hook zeroes it, because nothing reloads it on a warm reset |
+| `.bss`, about 41 KiB | after the code, not in the image; the first hook zeroes it, because nothing reloads it on a warm reset |
 | Apple's functions | bound by address in the symbol file [`sdk/apple.ld`](../sdk/apple.ld), addresses only |
 | Extensions | in the heap, one block each for the image, its `.bss` and its trampolines |
 
-Each of the first three hooks replaces one instruction with `bl` into a stub in [`hooks.S`](hooks.S). The stub
+Each hook but the fourth replaces one instruction with `bl` into a stub in [`hooks.S`](hooks.S). The stub
 saves what C may change and the flags, calls the core, restores them, runs the replaced instruction and returns.
 Each site is one where `lr` is free and the replaced instruction does not depend on where it runs. The fourth
 replaces the first instruction of the global lookup's not-found exit with `b`, and its stub runs the whole exit.
@@ -94,8 +102,9 @@ replaces the first instruction of the global lookup's not-found exit with `b`, a
 | `0xb7420` | `add r0, sp, #0x64` | the importer's normal exit | `core_import` |
 | `0x7cdec` | `ldr r4, [r5, #0x20]` | the interface task's event loop receives an event, several times a second | `core_event` |
 | `0x94b7c` | `mov r1, #0x80000001` | the script engine looks up a global ID it does not know | `core_function_object` |
+| `0x755d8` | `ldr r0, [sp, #4]` | Apple's resource lookup, `0x75584`, is about to return what it found, from any task | `core_resource` |
 
-All three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
+The first three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
 first version wrote from the watchdog task, which wakes every 10 s; there each open took seconds and each write
 failed with -13, so the file layer belongs to the interface task. `core_event` does nothing until `core_boot` has run,
 and nothing from any task whose stack is more than 64 KiB from the one `core_boot` ran on.
@@ -189,12 +198,37 @@ which rules out a split between data and instruction caches but not that. After 
 cache as Apple's flush at `0x6696c` does and then discards it, as Rockbox's `commit_discard_idcache` does, with
 interrupts off (`core_sync_code`). The emulator does not model the cache, so only the player can show this works.
 
-**The API, 1.0.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
-`register_function`, which gives a C function a global ID from `0x1000` up; and `patch_word`, which replaces a
-word in Apple's image only if it holds what the caller expects. A menu item whose action word is the tagged ID,
+**The API, 1.1.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
+`register_function`, which gives a C function a global ID from `0x1000` up; `patch_word`, which replaces a
+word in Apple's image only if it holds what the caller expects; and, new in 1.1, `register_string` and
+`add_menu_item`, described under [Strings and menu items](#strings-and-menu-items). A menu item whose action word is the tagged ID,
 `RAINBOS_TAG_ID(id)`, calls the function: the lookup hook builds a function object for it on each lookup with
 `0x12e894`, the constructor Apple's lookup uses for its own native functions, and Apple releases it as it releases
 its own. [`research/0035-menu-function`](../research/0035-menu-function/) measured that.
+
+### Strings and menu items
+
+Apple looks every resource up through `0x75584(context, type, id)`. It walks a chain of objects, asks each one's
+vtable word `+0x50` for the type and ID, and stops at the first answer. The core hooks the instruction that loads
+the answer, `0x755d8`, so it sees every lookup in every chain, with Apple's answer or 0.
+
+- **Strings.** `register_string(text)` gives the text an ID from `0x7a00` up, a block no resource file or code
+  uses. When Apple finds nothing for `'Str '` and that ID, the core answers with the text. A menu item's label and
+  a screen title set through `0x1b848` both name a string by ID, so neither needs a hook of its own. The text is
+  zero-terminated UTF-8, as Apple's strings are, and shows whatever language is chosen. The core keeps the
+  pointer, so the text must stay put. One string per ID: there is no translation yet.
+- **Menu items.** `add_menu_item(menu, after, action, label)` adds an item to a `Menu` resource: a copy of the
+  first item whose action word is `after`, placed after it, with the action word `action` and the label
+  `label`. The first time Apple looks the menu up after the loader has finished, the core copies it with every
+  item added to it, in the order they were added, and from then on answers with the copy. It builds the copy with
+  interrupts off, so two tasks can't build one menu at once. A new item's position code is one past the menu's highest, as
+  Apple numbers them from `0x307`. The core logs `menu 0x25ee: 2 of 2 items added, 10 items`; an item whose
+  `after` matches no item is left out and the line says so. A menu whose items are not 40 bytes each, or that
+  would pass 24 items, stays Apple's.
+- **Limits.** 256 strings, 32 added items, 4 menus. Calls past them return 0 or -1. Add strings and items
+  from `rainbos_init`, which runs before boot builds the menus; a menu added to after that is not rebuilt.
+
+Extensions no longer hook `0x755d8`: the core holds it, so `apple.ld` no longer names it as a site.
 
 ## The load log
 
@@ -202,14 +236,16 @@ its own. [`research/0035-menu-function`](../research/0035-menu-function/) measur
 only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; see [Earlier boots](#where-it-runs).
 
 ```text
-RainbOS 4G loader, API 1.0
+RainbOS 4G loader, API 1.1
 refuse BIG.RBX: its header gives sizes the loader does not accept
 refuse CUT.RBX: the file is shorter than its header says, 204 bytes
-load HELLO.RBX: API 1.0, 1 hook, 164 bytes at 0x11f2bd00
+load HELLO.RBX: API 1.1, 1 hook, 428 bytes at 0x11f2bbf8
 hello: the About screen's version reads RainbOS
+hello: Music ends with Hello
 hook about_version at 0x766c4
 refuse HELLO2.RBX: about_version at 0x766c4 is taken by HELLO.RBX
-refuse API2.RBX: built for API 2.0, the core has 1.0
+refuse API2.RBX: built for API 2.1, the core has 1.1
+menu 0x25ee: 1 of 1 item added, 9 items
 ```
 
 A site that holds something other than the expected instruction gives

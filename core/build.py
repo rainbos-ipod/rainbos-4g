@@ -36,6 +36,7 @@ HOOKS = [
     (0x0B7420, 0xE28D0064, "hook_import", "bl"),  # add r0, sp, #0x64: the importer's normal exit
     (0x07CDEC, 0xE5954020, "hook_event", "bl"),   # ldr r4, [r5, #0x20]: the interface task's event loop
     (0x094B7C, 0xE3A01360, "hook_lookup", "b"),   # mov r1, #0x80000001: the global lookup's not-found exit
+    (0x0755D8, 0xE59D0004, "hook_resource", "bl"),  # ldr r0, [sp, #4]: the resource lookup's exit
 ]
 
 CFLAGS = [
@@ -156,8 +157,9 @@ def main():
     patch = {
         "format": 1,
         "name": "RainbOS core M2",
-        "description": "Safe-boot check, heap report in RainbOS\\heap.txt, and the extension loader, which loads "
-                       "RainbOS\\ext\\*.rbx and logs to RainbOS\\load.txt (tickets 0033 and 0035).",
+        "description": "Safe-boot check, heap report in RainbOS\\heap.txt, the extension loader, which loads "
+                       "RainbOS\\ext\\*.rbx and logs to RainbOS\\load.txt, and extension strings and menu items "
+                       "(tickets 0033, 0035 and 0054).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,
     }

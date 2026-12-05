@@ -54,14 +54,13 @@ apple_browse_keep    = 0x4e028;  /* (manager, node) -> nonzero if the node count
 apple_record_artist  = 0x78604;  /* (record, &text, &units): the record's artist from the artists' pool, reading
                                     only the database at [record] and the pool index at [record + 0x28] */
 
-/* Named hook sites, each the address of one instruction that a hook replaces. */
+/* Named hook sites, each the address of one instruction that a hook replaces. The core holds the resource
+ * lookup's exit, 0x755d8, and serves extensions' strings and menu items through the API instead. */
 site_about_version   = 0x766c4; /* the About screen's version text has just been formatted at sp + 4 */
 site_parse_start     = 0xd31b4; /* the database parse driver's first instruction; r0 is the manager */
 site_import_skip     = 0xb6ec4; /* the importer is about to seek past an element it does not read: its header
                                    length at sp + 0x410, its length at sp + 0x414, its kind at sp + 0x418; the
                                    stream in r6, the record in r4, the artist pool at [sp + 0x5c0] */
-site_resource_found  = 0x755d8; /* the resource lookup's exit: type in r5, ID in r6, the result at sp + 4, 0 if
-                                   none was found */
 site_artist_row_name = 0x6e60c; /* (manager, row, buf): the Artists table's row to its name */
 site_artist_count    = 0x71598; /* the Artists table's count is read from [r4 + 0xa90], r4 the manager */
 site_artist_choose   = 0xc55b0; /* choosing an Artists row checks it against the count in r0; r4 the manager */
