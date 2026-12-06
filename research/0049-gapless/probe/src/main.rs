@@ -1,8 +1,10 @@
 //! Ticket 0049's emulator probe, grown from 0048's. Two jobs:
 //!
-//! gapless-probe mkimg --kind mp3|m4a|wav --files a,b,.. [--frames n,..] [--timing delay:count:padding,..] --out <img>
+//! gapless-probe mkimg --kind mp3|m4a|wav --files a,b,.. [--frames n,..] [--timing delay:count:padding,..]
+//!                     [--add <volume path>=<file> ..] --out <img>
 //!     One album whose track k plays file k, titled "Part k" so Songs lists them in order; --timing fills the
-//!     mhit delay, sample count and padding fields (+0xb8, +0xbc, +0xc8).
+//!     mhit delay, sample count and padding fields (+0xb8, +0xbc, +0xc8); --add puts a file on the volume, such as
+//!     an extension (ticket 0077's test).
 //!
 //! gapless-probe run --firmware <file> --disk <img> --out <dir> --do <step> ...
 //!     Drives the player. Steps: wait:<ms>, press:<button>, down/up:<button>, turn:<clicks>, shot:<name>,
@@ -46,6 +48,7 @@ fn wav_frames(bytes: &[u8]) -> u32 {
 /// audible length for its database length (WAV: read from the file). --timing fills mhit +0xb8, +0xbc, +0xc8.
 fn mkimg(args: &[String]) {
     let (mut kind, mut files, mut frames, mut timing, mut out) = (None, Vec::new(), Vec::new(), Vec::new(), None);
+    let mut adds: Vec<(String, String)> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().expect("option needs a value").clone();
@@ -63,6 +66,11 @@ fn mkimg(args: &[String]) {
                     .collect()
             }
             "--out" => out = Some(val()),
+            "--add" => {
+                let v = val();
+                let (path, file) = v.split_once('=').expect("--add <volume path>=<file>");
+                adds.push((path.to_string(), file.to_string()));
+            }
             _ => panic!("unknown option {a}"),
         }
     }
@@ -108,6 +116,9 @@ fn mkimg(args: &[String]) {
         i = at + 4;
     }
     assert_eq!(k, n);
+    for (path, file) in adds {
+        extra.push((path, std::fs::read(&file).unwrap()));
+    }
     let volume = disk::build_volume(&lib, &db, &extra, 4096, 0);
     disk::write_image(std::path::Path::new(&out.expect("--out")), &volume).unwrap();
     println!("{n} tracks of {kind}");

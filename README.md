@@ -63,6 +63,8 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   shuffled, with its own end-to-end test.
   `custom-eq` adds a Custom preset to Settings > EQ, whose five bands a person sets on a Custom EQ list in Settings,
   with its own end-to-end test.
+  `gapless` plays an album from one track into the next with no silence and no fade, switched in Settings, with its
+  own end-to-end test.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.

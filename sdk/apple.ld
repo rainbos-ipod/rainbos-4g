@@ -109,3 +109,36 @@ site_np_string       = 0x7492c; /* Now Playing's string provider answers a looku
 site_view_draw       = 0x5cd58; /* a view is about to draw, before its frame is read for its clip: r0 the view, r1
                                    what it shows (a text view's UTF-8 text), r2 the rectangle to redraw */
 site_text_drawn      = 0x5bac0; /* a text view has drawn its text: r4 the view */
+
+/* Gapless playback, ticket 0077, on the findings of ticket 0049 (docs/research/gapless-between-tracks.md). The
+   engine runs on the COP; its object holds the output queue at + 0x2e80 and, from + 0x1000, the command byte at
+   + 0x314 and its arguments from + 0x318. */
+apple_ring_empty     = 0x12c970; /* (queue) -> 1 when the output ring holds nothing */
+apple_engine_wait    = 0x129614; /* (engine) one wait step of the end-of-file drain 0x116e94 */
+apple_ring_count     = 0x12354c; /* (ring, &slots): the slots the output ring holds, the ring at the queue's + 0x60 */
+apple_request_position = 0xdc944; /* (request + 0x14, &ms) -> 0 and the request's play position in ms */
+site_gl_request      = 0x89d80;  /* the music tick looks at a request r4 (r6 = r4 + 0x14), whose length in ms is at
+                                    + 0x294; mov r0, r6 */
+site_gl_tick         = 0x81050;  /* the music tick restarts its timer r1, whose period in ms is at + 4; mov r0, r1 */
+site_gl_prefs_save   = 0xa79e8;  /* the once-a-play Preferences save 0xa79d8 tests its flag r1; cmpne r1, #0 */
+site_gl_eof_drain    = 0x116eac; /* the end-of-file drain 0x116e94 has tested the ring, r0 nonzero when empty; r4 the
+                                    engine, whose + 0x1940 is set while the output runs; cmp r0, #0 */
+site_gl_tx_mode      = 0x123f9c; /* the TX's play-mode query has tested for state 2, r0 nonzero when stopped;
+                                    cmp r0, #0 */
+site_gl_command      = 0x116774; /* the engine takes a command: r6 the engine, r4 the engine + 0x1000;
+                                    ldrb r0, [r4, #0x314] */
+site_gl_play_stop    = 0x116e30; /* the play command's stop 0x116e0c tests the running flag r0; cmp r0, #0 */
+site_gl_output_mode  = 0x116000; /* the track set-up is about to call 0x113090(output, r1, 2); ldr r0, [r4, #0xe80] */
+site_gl_ring_setup   = 0x14ceec; /* 0x14ce68 is about to call the ring set-up 0x14dcd4 with the slot stride r5; its
+                                    caller at [sp, #28]; mov r3, r5 */
+site_gl_track_start  = 0x116480; /* the track set-up is about to zero the decoder-output counters at engine r5 +
+                                    0x1948; mov r0, r5 */
+site_gl_track_started = 0x11648c; /* the track set-up marks the output stopped, r8 the engine + 0x1000;
+                                    str r0, [r8, #0x940] */
+site_gl_other_decoder = 0x115f60; /* the next track needs another decoder, and stock stops the output: r5 the engine;
+                                    ldr r0, [r4, #0xe80] */
+site_gl_wav_short    = 0x4f0d0;  /* the WAV decoder's last read is short: r8 the slot, r6 its real bytes; mov r5, r6 */
+site_gl_worker_dsp   = 0x15a8c4; /* the output worker is about to run the DSP on slot r2 of r3 bytes;
+                                    add r1, r4, #0x88 */
+site_gl_worker_bytes = 0x15a8cc; /* the output worker has run the DSP, r0 the bytes to submit, r4 the output queue,
+                                    whose slot is at + 0xdc; mov r5, r0 */
