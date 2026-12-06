@@ -1,0 +1,1 @@
+{"name": "nested", "sources": ["nested.c"], "hooks": [{"site": "hold_add", "handler": "on_hold_add"}]}
