@@ -84,7 +84,7 @@ SHUFFLE_FIXES = [
 ]
 
 
-BRANCH_OPCODES = {"bl": 0xEB, "bne": 0x1A, "bhi": 0x8A}
+BRANCH_OPCODES = {"b": 0xEA, "bl": 0xEB, "bne": 0x1A, "bhi": 0x8A}
 
 
 def shuffle_fix_bytes(site, words):
@@ -110,6 +110,95 @@ WAV_FIXES = [
     ]),
 ]
 # --- end of WAV fix ---
+
+
+# --- Long audiobook fixes (ticket 0071) ---
+# Apple's limits on long audiobooks that ticket 0052 measured (docs/research/audiobook-limits-measured.md in the
+# installer repository). Each entry as in SHUFFLE_FIXES, except that a branch's target may also be the name of a
+# routine in hooks.S's audiobook block, resolved from the link.
+UNCACHED = 0x10000000
+AUDIOBOOK_FIXES = [
+    # A version 1 mdhd: the MP4 parser's mdhd case refuses any version but 0, so the book does not open. Its branch
+    # to the refusal at 0x1357e0 now goes to ab_mdhd_version, which reads version 1 and refuses the rest. The hdlr
+    # case's own branch to the refusal is left as it is.
+    (0x135774, "bdc142555128920a1210c16ea4c520cb1c3aa9b1bdea8c936777c90371ca4de1", [
+        ("bne", "ab_mdhd_version"),
+    ]),
+    # Positions after a seek: the AAC player's seek, copied to 0x40006cfc from 0x351ba8, finds the frame exactly
+    # and turns it back into ms as frame * [+0x2d0c] / 100, where +0x2d0c is the frame's duration truncated to
+    # 10 µs (2321 for 2321.995 at 44.1 kHz). Everything after, the screen and the saved bookmark too, counts from
+    # that position, so it is early by 0.043%, 40 s at 25:40, and the bookmark moves back on each reopen. Both
+    # conversions now compute frame * 1,024,000 / rate, exact, through the same 64-bit multiply and divide; r4 is
+    # the player's + 0x2000 and + 0x2ce4 holds the sample rate. The second, copied to 0x40006610, serves skips.
+    (0x351BDC, "58443b7430f3b592c0bdd4be7f0e90066f0c1ffd3be0bd2c96eb2bada7280da2", [
+        0xE3A00AFA,          # mov r0, #0xfa000, was ldr r0, [r4, #0xd0c]
+    ]),
+    (0x351BE8, "b02e15a373d6eb66eb848c26d8dcf523a90019753eb11054712602f73cbda21a", [
+        0xE5942CE4,          # ldr r2, [r4, #0xce4]: the divisor's low word, the rate, was add r2, pc, #0x20
+        0xE3A03000,          # mov r3, #0: its high word, was ldm r2, {r2, r3}, which loaded {100, 0}
+    ]),
+    (0x3514BC, "58443b7430f3b592c0bdd4be7f0e90066f0c1ffd3be0bd2c96eb2bada7280da2", [
+        0xE3A00AFA,          # mov r0, #0xfa000, was ldr r0, [r4, #0xd0c]
+    ]),
+    (0x3514C4, "f8f250383665cf5568f11c6b4d0720a756af6fae47d975bf7e7e9e7ede6d0a7f", [
+        0xE5942CE4,          # ldr r2, [r4, #0xce4], was add r2, pc, #0x250
+        0xE3A03000,          # mov r3, #0, was ldm r2, {r2, r3}
+    ]),
+    # Chapter times: the chapter reader 0x11561c divides each chapter's duration by timescale / 1000 in integers,
+    # so chapters fall 0.23% late at timescale 44,100. ab_chapter_ms computes duration * 1000 / timescale; the
+    # rest of the stock conversion, through 0x115708, is skipped.
+    (0x1156EC, "4165d1f063bc09b4607bbc276dfe3838d41516b674391aedb0b2fe06d1488454", [
+        ("bl", "ab_chapter_ms"),  # was mov r0, #1000
+        ("b", 0x11570C),          # was ldr r1, [r5, #0x14]; on to add r7, r7, r0
+    ]),
+    # Chapters past the 127th: the chapter starts pass through three tables of 128 words, the MP4 parser's, the
+    # track's copy and the player's, each capped at 127 or 128 entries, so Next stops at chapter 127. Each table
+    # is now one of AB_CHAPTERS + 1 starts in hooks.S and each cap AB_CHAPTERS, 1024. The tables' only readers and
+    # writers, traced in rainbow-emu and checked by disassembly, are the sites below and the getter 0xdc76c, which
+    # loads the player's table from the literal at 0xdc840. ("addr", name) is a routine's or table's address,
+    # through the uncached window at 0x10000000.
+    (0x115678, "7ccab672383ca872530193ca292172e472d265d0e3dc43c2865988634c859061", [
+        ("bl", "ab_chapter_store0"),  # was str r7, [r5, #0x20]: the first start, 0
+    ]),
+    (0x1156CC, "77ac5055a5da1362e626a87a0cc3294588b16f3bf2963e5b6f87412e5c9ad448", [
+        0xE3510B01,          # cmp r1, #1024, was #127
+    ]),
+    (0x1156D8, "90088d3e087464fde9ede8355aa47dec6c3055193027403ac7d660a2ca01e6b6", [
+        0xC2668B01,          # rsbgt r8, r6, #1024, was #127
+    ]),
+    (0x115714, "6fdb30665a1df4da90e17e7edd0fd5711503aaff52bb7510db985fa889ab6e95", [
+        ("bl", "ab_chapter_store"),  # was add r0, r5, r0, lsl #2: r0 is the index
+        0xE1A00000,          # mov r0, r0, was str r7, [r0, #0x20]
+    ]),
+    (0x105AC8, "41155ab06f4c06851335c4f7a2e38d6c1a5fc7ad518c5d7dc2857a60baba1acd", [
+        ("b", "ab_chapter_copy"),  # was mov r1, #0, the copy's loop from the parser's object
+    ]),
+    (0x131F38, "122f0a47ac1adce5f5b9b6d8c6b39a9ffa4258ead882ff7d55e976480928dcb8", [
+        0xE3A02B01,          # mov r2, #1024, was #127
+    ]),
+    (0x131F5C, "d7c5f228d9bc9315c75c8b070ba0f410cdb436bad53de620d0d0ada106b9973b", [
+        ("addr", "ab_chapters"),  # was 0x14514ee0
+    ]),
+    (0x0DC808, "e4a270fe7f39435e9cc018c0f9e9b678144f7175bce190fa1f730284e77ce45f", [
+        0xE3540B01,          # cmp r4, #1024, was #128
+        0x83A04B01,          # movhi r4, #1024, was #128
+    ]),
+    (0x0DC840, "89525807f18e6ce3b765855bd21b48cda7d2ce88fb85e370c09dc1c23ef96686", [
+        ("addr", "ab_player_chapters"),  # was 0x103c99c8
+    ]),
+]
+
+
+def audiobook_fix_bytes(site, words, syms):
+    out = []
+    for w in words:
+        if isinstance(w, tuple) and w[0] == "addr":
+            w = syms[w[1]] | UNCACHED
+        elif isinstance(w, tuple) and isinstance(w[1], str):
+            w = (w[0], syms[w[1]])
+        out.append(w)
+    return shuffle_fix_bytes(site, out)
+# --- end of long audiobook fixes ---
 
 
 CFLAGS = [
@@ -232,14 +321,21 @@ def main():
         if stock is not None and hashlib.sha256(stock[site:site + len(data)]).hexdigest() != stock_sha256:
             sys.exit(f"the stock binary does not hold the code the fix at {site:#x} replaces")
         writes.append({"image": "osos", "offset": f"{site:#x}", "data": data.hex(), "expect_sha256": stock_sha256})
+    for site, stock_sha256, words in AUDIOBOOK_FIXES:
+        data = audiobook_fix_bytes(site, words, syms)
+        if stock is not None and hashlib.sha256(stock[site:site + len(data)]).hexdigest() != stock_sha256:
+            sys.exit(f"the stock binary does not hold the code the audiobook fix at {site:#x} replaces")
+        writes.append({"image": "osos", "offset": f"{site:#x}", "data": data.hex(), "expect_sha256": stock_sha256})
 
     patch = {
         "format": 1,
         "name": "RainbOS core M2",
         "description": "Safe-boot check, heap report in RainbOS\\heap.txt, the extension loader, which loads "
                        "RainbOS\\ext\\*.rbx and logs to RainbOS\\load.txt, extension strings and menu items, "
-                       "two shuffle fixes, an EQ pre-cut that stops the presets clipping, and a WAV fix that plays "
-                       "each WAV track's last 1,152 frames (tickets 0033, 0035, 0054, 0083, 0069 and 0077).",
+                       "two shuffle fixes, an EQ pre-cut that stops the presets clipping, a WAV fix that plays "
+                       "each WAV track's last 1,152 frames, and fixes for long audiobooks: version 1 mdhd, exact "
+                       "seek positions, chapter times at any timescale and up to 1,024 chapters (tickets 0033, 0035, "
+                       "0054, 0083, 0069, 0077 and 0071).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,
     }

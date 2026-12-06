@@ -135,3 +135,124 @@ ext_trampoline_return:
 ext_trampoline_handler:
     .word   0                       @ the handler
 ext_trampoline_end:
+
+@ --- Long audiobook fixes (ticket 0071) ---
+@ Routines that build.py's AUDIOBOOK_FIXES branch to from Apple's code. They stay in .text.hooks, which the link
+@ keeps with hook_boot, because nothing in the link refers to them. They reach Apple's code through absolute
+@ addresses, which the core's link does not relocate. The findings are in the installer repository's
+@ docs/research/audiobook-limits-measured.md (ticket 0052).
+    .section .text.hooks, "ax"
+
+@ The MP4 parser's mdhd case, 0x13576c, has read the box's first 0x18 bytes into r5 and found a version other than
+@ 0 in r0, which stock refuses. For version 1 this reads the last 12 bytes, stores the timescale, at r5 + 0x14 in
+@ version 1, at track + 0x40 and the 64-bit duration, saturated to 32 bits, at track + 0x44, counts the box's 0x24
+@ bytes in r9 and goes on where the version 0 path does. Registers as the parser holds them: r7 the track, r8 the
+@ file and sp its frame, so the extra bytes go below sp.
+    .global ab_mdhd_version
+ab_mdhd_version:
+    cmp     r0, #1
+    ldrne   pc, =0x1357e0           @ any other version: stock's refusal, -4
+    sub     sp, sp, #12
+    mov     r0, r8
+    mov     r1, sp
+    mov     r2, #12
+    adr     lr, 1f
+    ldr     pc, =0x141be0           @ the parser's read: (file, buffer, bytes) -> bytes read
+1:  cmp     r0, #12
+    addne   sp, sp, #12
+    mvnne   r0, #0
+    ldrne   pc, =0x1357e4           @ a short read fails the parse, as a short box header does
+    add     r0, r5, #0x14
+    bl      ab_be32
+    str     r0, [r7, #0x40]
+    mov     r0, sp
+    bl      ab_be32
+    mov     r3, r0                  @ the duration's high word
+    add     r0, sp, #4
+    bl      ab_be32
+    cmp     r3, #0
+    mvnne   r0, #0
+    str     r0, [r7, #0x44]
+    add     sp, sp, #12
+    add     r9, r9, #0x24
+    ldr     pc, =0x135848           @ the parser's loop, after the version 0 path
+    .ltorg
+
+@ The MP4 parser's chapter reader 0x11561c turns each chapter's duration into ms as delta / (timescale / 1000),
+@ with the inner division in integers: exact at a timescale of 1000, 0.23% late at 44,100 and a division by zero
+@ below 1000. Called from 0x1156ec in place of that, this returns delta * 1000 / timescale in r0, in 64 bits.
+@ Registers as the reader holds them: r5 the MP4 object, with the chapter track's timescale at + 0x14, and sl the
+@ stts entry it read, {count, delta}, big-endian. r4 is the reader's counter. A timescale of 0 gives 0.
+    .global ab_chapter_ms
+ab_chapter_ms:
+    stmfd   sp!, {r4, lr}
+    add     r0, sl, #4
+    bl      ab_be32
+    mov     r2, #1000
+    umull   r3, r1, r0, r2
+    mov     r0, r3
+    ldr     r2, [r5, #0x14]
+    cmp     r2, #0
+    moveq   r0, #0
+    ldmfdeq sp!, {r4, pc}
+    mov     r3, #0
+    adr     lr, 1f
+    ldr     pc, =0x13f08            @ Apple's unsigned 64-bit divide: (r0, r1) / (r2, r3)
+1:  ldmfd   sp!, {r4, pc}
+    .ltorg
+
+@ Chapters past the 127th. Three tables of 128 words hold a book's chapter starts on their way to Now Playing: the
+@ MP4 parser's, in its static object at 0x1451e030 + 0x20; the copy 0x131f20 makes for the track, at 0x14514ee0;
+@ and the player's, at 0x103c99c8, which every reader reaches through the getter 0xdc76c. AUDIOBOOK_FIXES points
+@ each at a table here, of AB_CHAPTERS + 1 starts, and raises the caps to AB_CHAPTERS. The tables are reached
+@ through the uncached window at 0x10000000, as Apple's are. They share one section so that the link keeps the two
+@ that only build.py's patches name.
+    .equ    AB_CHAPTERS, 1024
+    .equ    AB_UNCACHED, 0x10000000
+
+@ The chapter reader's stores into its table, at 0x115678 for the first start and 0x115714 for the rest: r0 the
+@ index, r7 the start in ms. Changes r1.
+    .global ab_chapter_store0, ab_chapter_store
+ab_chapter_store0:
+    mov     r0, #0
+ab_chapter_store:
+    ldr     r1, =ab_mp4_starts + AB_UNCACHED
+    str     r7, [r1, r0, lsl #2]
+    mov     pc, lr
+
+@ The rest of 0x105aa8, from 0x105ac8, which copies the parser's starts from the second on for 0x131f20: r2 the
+@ destination and r3 how many, already capped at the count. Returns 0, as stock does.
+    .global ab_chapter_copy
+ab_chapter_copy:
+    ldr     ip, =ab_mp4_starts + AB_UNCACHED + 4
+    mov     r1, #0
+1:  cmp     r1, r3
+    ldrlt   r0, [ip, r1, lsl #2]
+    strlt   r0, [r2, r1, lsl #2]
+    addlt   r1, r1, #1
+    blt     1b
+    mov     r0, #0
+    mov     pc, lr
+    .ltorg
+
+@ r0 points at a big-endian word; returns it. Changes r1 and r2 only.
+ab_be32:
+    ldrb    r1, [r0]
+    ldrb    r2, [r0, #1]
+    orr     r1, r2, r1, lsl #8
+    ldrb    r2, [r0, #2]
+    orr     r1, r2, r1, lsl #8
+    ldrb    r2, [r0, #3]
+    orr     r0, r2, r1, lsl #8
+    mov     pc, lr
+
+    .section .bss.audiobooks, "aw", %nobits
+    .balign 4
+    .global ab_mp4_starts, ab_chapters, ab_player_chapters
+ab_mp4_starts:                      @ the parser's table: the starts, the first 0
+    .space  4 * (AB_CHAPTERS + 1)
+ab_chapters:                        @ 0x131f20's: the count, then the starts from the second on
+    .space  4 * (AB_CHAPTERS + 1)
+ab_player_chapters:                 @ the player's: its track, the count, then the starts from the first, 0
+    .space  4 * (AB_CHAPTERS + 3)
+@ --- end of long audiobook fixes ---

@@ -15,7 +15,9 @@ shuffle bugs,
 [ticket 0069](../../rainbow-ipod-installer/issues/features/0069-eq-fix-in-the-emulator.md) stops Apple's EQ
 presets clipping, and
 [ticket 0077](../../rainbow-ipod-installer/issues/features/0077-gapless-playback-in-the-emulator.md) makes WAV tracks
-play to their end. The core does nine things.
+play to their end, and
+[ticket 0071](../../rainbow-ipod-installer/issues/features/0071-long-audiobooks-fix-in-the-emulator.md) fixes four
+limits on long audiobooks. The core does ten things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -59,6 +61,17 @@ play to their end. The core does nine things.
   the rest of it, as it does for any short slot. Found by
   [ticket 0049](../../rainbow-ipod-installer/docs/research/gapless-between-tracks.md); `test_eq.py` checks that
   each song plays stock's frames and then the 1,152 stock loses.
+- **Long audiobook fixes.** Four limits [ticket 0052](../../rainbow-ipod-installer/docs/research/audiobook-limits-measured.md)
+  measured, fixed in `AUDIOBOOK_FIXES` in `build.py` and the routines at the end of `hooks.S`. A version 1 `mdhd`,
+  which a book past 2^32 samples needs, no longer stops the book opening: the parser's branch at `0x135774` goes to
+  `ab_mdhd_version`, which reads it. Seeks no longer land early on screen: the AAC player's two conversions from
+  frame to ms, at `0x351bdc` and `0x3514bc` in the code it copies to fast RAM, compute `frame * 1,024,000 / rate`
+  instead of using a frame duration truncated to 10 µs, which put the position, the screen and the saved bookmark
+  0.043% early (40 s at 25:40) and moved the bookmark back on every reopen. Chapter times no longer need a timescale
+  in thousands: `ab_chapter_ms`, called at `0x1156ec`, computes `delta * 1000 / timescale`. And a book lists up to
+  1,024 chapters instead of 127: the parser's, the track's and the player's chapter tables (`0x1451e030 + 0x20`,
+  `0x14514ee0`, `0x103c99c8`) become three tables of 1,025 starts in the core's RAM, 12 KiB, and their caps rise
+  to 1,024.
 
 ## Build and test
 
@@ -68,13 +81,15 @@ python3 core/build.py --stock $S
 python3 core/build_ext.py --stock $S extensions/hello
 python3 core/test_e2e.py
 python3 core/test_eq.py
+python3 core/test_audiobooks.py
 ```
 
 `build.py` compiles `core.c`, `eq.c` and `hooks.S` with Apple's clang for the ARM7TDMI in ARM state, links them with
 `ld.lld` at `0x356f20`, right after Apple's image, and writes `build/core/rainbos-core.json`, a patch for the
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
-replaces, and each shuffle and WAV fix the SHA-256 of the stock bytes it rewrites, so the patch holds no Apple bytes.
+replaces, and each shuffle, WAV and audiobook fix the SHA-256 of the stock bytes it rewrites, so the patch holds no
+Apple bytes.
 `--stock` also checks the hook sites and the fixes against the stock binary. The
 core is about 16 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
 `0x367800` on a player that still has Apple's layout.
@@ -116,6 +131,19 @@ with the core; that with EQ off the core plays every song sample for sample as s
 preset nothing clips and the level at each tone is the gain Apple's records give, lowered by the preset's software
 peak. It computes those gains from the stock binary's table and checks them against the gains ticket 0048
 measured. It runs 73 emulator runs, one per processor at a time, in about 80 s.
+
+`test_audiobooks.py` builds testlib's long audiobook set, 21 books of 4 to 28 hours, and books with a chapter
+track of 20 and 200 chapters, with the scripts in [`research/0052-audiobooks`](../research/0052-audiobooks/). Each
+run opens Music > Audiobooks, starts a book and saves Now Playing; the test reads the elapsed and remaining time
+off the screen by the hash of each glyph, recorded from screens checked by eye. It checks that every book plays and
+shows its length, version 1 books included, which stock refuses; that every book resumes at a database bookmark
+20 minutes before its end; that a scrub near the end of the longest book plays on from where it was let go; that
+reopening a book three times resumes where it stopped, where stock loses about 40 s each time; that Next goes to
+the next chapter at timescale 1000 and 44,100; that Next steps past chapter 127 of 200 and reaches chapter 200;
+and that short books and songs show the same screens as on stock. It runs about 80 emulator runs, one per processor
+at a time, in about 100 s. Resuming after another track and after a restart are not tested here: in rainbow-emu a
+second book does not start after another track, and 3.1.1 never wrote its own bookmarks, so a restart resumes from
+the database bookmark, which the resume test covers.
 
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
 that matters. The results are in the installer repository's
