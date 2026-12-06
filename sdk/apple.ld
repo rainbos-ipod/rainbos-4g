@@ -95,6 +95,37 @@ apple_view_find      = 0x5d4e4;  /* (view, kind) -> the view's part of that kind
                                     list + 0x24, holds its list view as kind 0x1700 */
 apple_list_select    = 0xc60ac;  /* (list view, row) highlights the row and redraws it, asking for its text again */
 
+/* Quick Scroll, ticket 0104. Apple's list view: vtable 0x29030, whose words hold offsets from it as the browse
+   object's do; + 0x14 the commander that answers its rows, + 0x1c the halfword ID of its count, + 0x58 its content
+   and + 0x78 its visible part as {top, left, bottom, right}, + 0x90 the highlight, whose vtable + 0x11c gives the
+   highlighted row, + 0x9c and + 0xa0 its first row and row count, + 0xa4 the way it last moved, + 0xe4 its wheel
+   accelerator. The accelerator: + 0xc the multiplier, doubled every 350 ms of fast turning up to 16, + 0x10 the last
+   movement times the multiplier, + 0x18 the wheel positions to a row, 5, + 0x28 the slowest speed it accelerates. */
+site_list_wheel      = 0x86700; /* the list wheel handler 0x86670 has turned the wheel's movement into rows after
+                                   acceleration: r4 the list, r5 the rows to move, signed, r6 the wheel's speed, the
+                                   time a position has taken of late in microseconds; cmp r5, #0 */
+apple_list_event     = 0x8150c;  /* (list, event): the list's vtable + 0x24, which takes its events */
+apple_list_draw      = 0x5cdc4;  /* (list, model, clip rect): the list's vtable + 0x60, which draws it */
+apple_list_to_top    = 0xab52c;  /* (list, row) scrolls the list so the row shows at the top, or as near as the last
+                                    page, which stays full, lets it */
+apple_view_invalidate = 0x9107c; /* (view) marks the whole view to be drawn again */
+apple_view_shown     = 0xe3ddc;  /* (view) -> nonzero while the view shows */
+apple_wheel_click    = 0x625f4;  /* (rows) the click of a list moved by the wheel */
+apple_ms             = 0x6c218;  /* () -> milliseconds since boot, as the accelerator keeps time */
+apple_timer_init     = 0x8bddc;  /* (owner, timer, 0) makes a stopped timer in 40 bytes, whose events go to the
+                                    owner's vtable + 0x24 with + 4 'time' and the timer at + 8 of the event's part
+                                    0xd00 (apple_view_find) */
+apple_timer_period   = 0xcdd84;  /* (timer, ms) stops it and sets its period */
+apple_timer_start    = 0xd2bd0;  /* (timer) */
+apple_timer_stop     = 0xd3aa0;  /* (timer), which also drops an event it has posted */
+apple_gc_clip        = 0xc9c2c;  /* (view, rect) limits the view's drawing to the rect */
+apple_gc_new         = 0xf745c;  /* (gc) makes a graphics context in 68 bytes */
+apple_gc_view        = 0x66efc;  /* (view, gc) sets the context to draw into the view, its origin the view's content's
+                                    top left */
+apple_gc_colour      = 0xcac3c;  /* (gc, &rgb): 0 black, 0xffffff white */
+apple_gc_fill        = 0xa4a38;  /* (gc, rect) fills a {top, left, bottom, right} rect */
+apple_gc_done        = 0x102318; /* (gc, 0) */
+
 /* Album art, ticket 0079. Files: seek's whence is -1 from the start, 0 from the current position, 1 from the end, as
    Apple's own callers use it. Drawing: copybits takes its last four arguments on the stack. */
 apple_seek           = 0xa3588;  /* (fd, offset, whence) -> the new position, or a negative error */
