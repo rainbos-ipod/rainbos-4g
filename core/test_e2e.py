@@ -256,7 +256,7 @@ class CoreInEmulator(unittest.TestCase):
         self.assertIsNone(self.reports["usb"], self.reports["usb"])
 
     def test_the_extension_loads_and_the_about_screen_shows_rainbos(self):
-        self.assertRegex(self.load("ext"), r"(?im)^load hello2?\.rbx: API 1\.2, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
+        self.assertRegex(self.load("ext"), r"(?im)^load hello2?\.rbx: API 1\.3, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
         self.assertIn("hook about_version at 0x766c4", self.load("ext"))
         self.assertEqual(version_row(self.about("ext")), VERSION_ROW_RAINBOS)
 
@@ -282,7 +282,7 @@ class CoreInEmulator(unittest.TestCase):
         self.assertRegex(load, rf"(?im)^refuse {second}: about_version at 0x766c4 is taken by {first.group(1)}$")
 
     def test_an_extension_built_for_another_api_major_version_is_refused(self):
-        self.assertRegex(self.load("ext"), r"(?im)^refuse api2\.rbx: built for API 2\.2, the core has 1\.2$")
+        self.assertRegex(self.load("ext"), r"(?im)^refuse api2\.rbx: built for API 2\.3, the core has 1\.3$")
 
     def test_malformed_containers_are_refused_without_a_crash(self):
         load = self.load("ext")

@@ -40,6 +40,10 @@ HOOK hook_event, core_event, ldr r4, [r5, #0x20]
 @ have spent it, so it is free.
 HOOK hook_eq_precut, core_eq_precut, mov r0, #1
 
+@ Apple's Artists count 0xe0498, after its push, as Artists or Album Artists opens: the extension list (list.c)
+@ has gone.
+HOOK hook_artists_recount, core_artists_recount, mov r4, r0
+
 @ The resource lookup 0x75584 at its exit, before it loads the result: r5 the type, r6 the ID, and the result at
 @ sp + 4, 0 if nothing in the chain answered. core_resource(type, id, &result) may replace the result. The
 @ function pushed lr on entry and pops pc, so lr is free here.

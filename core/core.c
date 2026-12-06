@@ -3,6 +3,7 @@
  * extension loader, the hook framework and the RainbOS API. */
 
 #include "rainbos.h"
+#include "list.h"
 
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -95,9 +96,11 @@ static const char LOAD_PATH[] = "RainbOS\\load.txt";
 /* The script engine's global scope. A function object whose C entry, +0x38, has flag 0x08 clear at +0x42 is
  * called as fn(receiver, nargs, argv, result). */
 #define GLOBAL_SCOPE (*(volatile u32 *)0x1041bab4)
-/* Extension functions take global IDs from here, above Apple's last, 0x9e7. */
+/* Extension functions take global IDs from here, above Apple's last, 0x9e7. The core's list functions follow
+ * them, from LIST_FIRST_ID. */
 #define FIRST_EXT_ID 0x1000
 #define MAX_FUNCTIONS 64
+_Static_assert(LIST_FIRST_ID == FIRST_EXT_ID + MAX_FUNCTIONS, "list IDs follow the extensions'");
 
 /* Resource types as the lookup 0x75584 takes them. */
 #define TYPE_STR 0x53747220u  /* 'Str ' */
@@ -714,6 +717,7 @@ static int api_add_setting(unsigned after, u32 action, unsigned label, unsigned 
 static const struct rainbos_api api = {
     RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
     api_register_string, api_add_menu_item, api_register_value, api_add_setting,
+    list_open, list_redraw, list_close,
 };
 
 /* Formats v at p, for log lines written outside the boot task, which must not share `line`. */
@@ -864,9 +868,14 @@ u32 core_function_object(u32 id)
 {
     init();
     u32 n = id - FIRST_EXT_ID;
-    if (n >= *(volatile u32 *)&n_functions)
+    rainbos_function fn;
+    if (n < *(volatile u32 *)&n_functions)
+        fn = functions[n];
+    else if (id - LIST_FIRST_ID < LIST_FUNCTIONS)
+        fn = list_functions[id - LIST_FIRST_ID];
+    else
         return 0;
-    return (u32)apple_new_function(0, functions[n], 0, 0, GLOBAL_SCOPE, RAINBOS_TAG_ID(id));
+    return (u32)apple_new_function(0, fn, 0, 0, GLOBAL_SCOPE, RAINBOS_TAG_ID(id));
 }
 
 struct rbx_header {
@@ -1113,6 +1122,7 @@ static void load_extensions(void)
         end_log();
         return;
     }
+    list_install();
     int dir = apple_opendir(apple_current_volume(), EXT_DIR, 0, 0, 0);
     if (dir < 0) {
         put("no ");
@@ -1194,6 +1204,13 @@ void core_boot(u32 driver)
     keep_earlier_boots();
     write_report();
     write_load_log();
+}
+
+/* Apple's Artists count, 0xe0498, as an Artists list opens: no extension list shows from here on. */
+void core_artists_recount(void)
+{
+    init();
+    list_left();
 }
 
 void core_import(void)

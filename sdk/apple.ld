@@ -58,7 +58,8 @@ apple_record_artist  = 0x78604;  /* (record, &text, &units): the record's artist
                                     only the database at [record] and the pool index at [record + 0x28] */
 
 /* Named hook sites, each the address of one instruction that a hook replaces. The core holds the resource
- * lookup's exit, 0x755d8, and serves extensions' strings and menu items through the API instead. */
+ * lookup's exit, 0x755d8, and serves extensions' strings and menu items through the API instead. It holds Apple's
+ * Artists count at 0xe049c, and the browse object's row text word 0x262fc, for the lists it opens for extensions. */
 site_about_version   = 0x766c4; /* the About screen's version text has just been formatted at sp + 4 */
 site_parse_start     = 0xd31b4; /* the database parse driver's first instruction; r0 is the manager */
 site_import_skip     = 0xb6ec4; /* the importer is about to seek past an element it does not read: its header
@@ -78,8 +79,6 @@ site_shuffle_albums  = 0xd0b30; /* starting a shuffled play list, 0xd0abc, about
                                    album, which the shuffle 0x4b5cc then gets; r0 the settings */
 site_eq_presets_made = 0x98134; /* the library load's preset step, 0x980bc, has made Apple's EQ presets and the
                                    unnamed one: r4 the library, whose list of preset nodes starts at + 0xbbc */
-site_artists_recount = 0xe049c; /* apple_artists_count, 0xe0498, is about to set the Artists list's row count from
-                                   its table, as Artists and Album Artists open: r0 the browse object */
 /* EQ presets, ticket 0073. A preset's name is a count of UTF-16 units and the units; its node holds the name at
    + 0x1c. The library's + 4 is the player object, which holds the current preset's name at + 0x14. */
 apple_eq_preset_add  = 0xbaa5c;  /* (library, preset) -> the node, placed in name order, or 0: preset is 0x218

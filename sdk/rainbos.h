@@ -1,11 +1,11 @@
-/* The RainbOS 4G extension interface, API 1.2. An extension includes this header, binds Apple's functions through
+/* The RainbOS 4G extension interface, API 1.3. An extension includes this header, binds Apple's functions through
  * the symbol file apple.ld, and is packed by core/build_ext.py into a container the core loads at boot. */
 
 #ifndef RAINBOS_H
 #define RAINBOS_H
 
 #define RAINBOS_API_MAJOR 1
-#define RAINBOS_API_MINOR 2
+#define RAINBOS_API_MINOR 3
 
 typedef unsigned int rainbos_u32;
 
@@ -33,6 +33,20 @@ typedef unsigned (*rainbos_value)(void);
 #define RAINBOS_SETTING_SOUND_CHECK 0x283e
 #define RAINBOS_SETTING_CONTRAST 0x27b3
 #define RAINBOS_SETTING_CLICKER 0x27e0
+
+/* API 1.3. A list an extension shows on Apple's list screen, as Artists shows its list: a title, rows of text with
+ * Apple's arrow, Select and Menu. The core keeps the pointer while the list is open. */
+struct rainbos_list {
+    /* The title's string ID, from register_string or register_value. */
+    unsigned title;
+    unsigned rows;
+    /* The row's text, zero-terminated UTF-8. Apple draws it before it asks for another row, so one buffer will do. */
+    const char *(*row_text)(unsigned row);
+    /* Select on a row, or 0. It may call redraw_row or close_list. */
+    void (*choose)(unsigned row);
+    /* The list has gone, by Menu, close_list or any other way out; or 0. */
+    void (*closed)(void);
+};
 
 /* The services the core gives an extension. Within a major version entries are only ever added at the end. */
 struct rainbos_api {
@@ -64,6 +78,15 @@ struct rainbos_api {
      * action; Apple then redraws the row, so the new value shows. Call it from rainbos_init. Returns 0, or -1 and
      * logs when the core's table is full. */
     int (*add_setting)(unsigned after, rainbos_u32 action, unsigned label, unsigned value);
+    /* API 1.3. Opens a list over the screen showing, from a menu item's action or from a hook on a key's path, such
+     * as site_hold_add: Apple pushes the list's screen when the action or the key's handler returns. A list opened
+     * while another is open takes its place. Menu goes back to the screen it opened over. Returns 0, or -1 when
+     * Apple's screen objects are not there. Not on an Artists list, whose screen the list uses. */
+    int (*open_list)(const struct rainbos_list *list);
+    /* API 1.3. Asks for a row's text again and redraws it, with the highlight where it is. */
+    void (*redraw_row)(unsigned row);
+    /* API 1.3. Closes the open list as Menu does. */
+    void (*close_list)(void);
 };
 
 /* The core calls this once, after loading the extension and before installing its hooks. */

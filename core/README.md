@@ -17,7 +17,9 @@ presets clipping, and
 [ticket 0077](../../rainbow-ipod-installer/issues/features/0077-gapless-playback-in-the-emulator.md) makes WAV tracks
 play to their end, and
 [ticket 0071](../../rainbow-ipod-installer/issues/features/0071-long-audiobooks-fix-in-the-emulator.md) fixes four
-limits on long audiobooks. The core does ten things.
+limits on long audiobooks.
+[Ticket 0075](../../rainbow-ipod-installer/issues/features/0075-up-next-queue-in-the-emulator.md) adds lists for
+extensions. The core does eleven things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -27,6 +29,8 @@ limits on long audiobooks. The core does ten things.
   `RainbOS\load.txt`. See [Extensions](#extensions).
 - **Strings and menu items.** It answers Apple's resource lookups for the strings extensions register, and gives
   Apple's menu builder a copy of each menu extensions add items to, Settings included. See [Strings and menu items](#strings-and-menu-items).
+- **Lists.** It opens a list an extension describes on Apple's list screen, with a title, rows of text, Select and
+  Menu. See [Lists](#lists).
 - **Disk type.** Apple's music read-ahead cache asks for 128 blocks of 256 KiB and takes all of the heap but about
   2 MiB. At boot the core reads the disk's model and firmware revision, which Apple keeps from the
   IDENTIFY reply in the ATA device object at `*0x1041fb90`. A disk is a hard disk when the model names Toshiba,
@@ -91,7 +95,7 @@ instruction differs from what its stub runs. Each hook write carries the SHA-256
 replaces, and each shuffle, WAV and audiobook fix the SHA-256 of the stock bytes it rewrites, so the patch holds no
 Apple bytes.
 `--stock` also checks the hook sites and the fixes against the stock binary. The
-core is about 16 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
+core is about 20 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
 `0x367800` on a player that still has Apple's layout.
 
 `build_ext.py` builds an extension folder into `build/ext/<name>.rbx`; see [Extensions](#extensions). Both
@@ -303,11 +307,12 @@ which rules out a split between data and instruction caches but not that. After 
 cache as Apple's flush at `0x6696c` does and then discards it, as Rockbox's `commit_discard_idcache` does, with
 interrupts off (`core_sync_code`). The emulator does not model the cache, so only the player can show this works.
 
-**The API, 1.2.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
+**The API, 1.3.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
 `register_function`, which gives a C function a global ID from `0x1000` up; `patch_word`, which replaces a
 word in Apple's image only if it holds what the caller expects; new in 1.1, `register_string` and
-`add_menu_item`; and new in 1.2, `register_value` and `add_setting`. The last four are described under
-[Strings and menu items](#strings-and-menu-items). A menu item whose action word is the tagged ID,
+`add_menu_item`; new in 1.2, `register_value` and `add_setting`, which are described under
+[Strings and menu items](#strings-and-menu-items); and new in 1.3, `open_list`, `redraw_row` and `close_list`,
+described under [Lists](#lists). A menu item whose action word is the tagged ID,
 `RAINBOS_TAG_ID(id)`, calls the function: the lookup hook builds a function object for it on each lookup with
 `0x12e894`, the constructor Apple's lookup uses for its own native functions, and Apple releases it as it releases
 its own. [`research/0035-menu-function`](../research/0035-menu-function/) measured that.
@@ -347,21 +352,55 @@ the answer, `0x755d8`, so it sees every lookup in every chain, with Apple's answ
 
 Extensions no longer hook `0x755d8`: the core holds it, so `apple.ld` no longer names it as a site.
 
+### Lists
+
+[`list.c`](list.c) opens a list for an extension on Apple's list screen `0x2610`, the Artists screen, as
+[ticket 0045's findings](../../rainbow-ipod-installer/docs/research/apple-list-screens.md#proposal) propose. The
+extension describes it in a `struct rainbos_list`: a title's string ID, a row count, `row_text(row)`, which returns
+the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list has gone. Either function may be 0.
+
+- **Rows.** The browse object answers the list screen's row text through its vtable word `0x262fc`, Apple's
+  `0x48ffc`. Before it loads any extension, the core points that word at `list_rows`, which answers `'Str '`
+  `0x336c` from the open list and passes everything else to Apple's method. So the word is the core's: an
+  extension's `patch_word` on it is refused. Apple draws each row before it asks for the next, so `row_text` may
+  return the same buffer every time.
+- **Opening.** `open_list(list)` sets the next screen's title (`0x1ba10`, `0x1b848`), writes the row count to the
+  browse object's `+0x150c` and tells the list it changed (`'VMax'` `0x3304`), and sets an on-enter handler, as
+  Artists does. Apple runs that handler after a menu item's action returns, and also after a key handler returns,
+  so a list opens the same way from a Music or Settings item and from a hook on a key's path such as
+  `site_hold_add`. Opening one from another list's `choose` was not tried. The handler shows the list header (`0x1bad8`), pushes the screen (`0x74a`) and
+  binds Menu and Select, `(3, 0x6e)` and `(3, 0x6f)`, to the core's functions, global IDs `0x1040` to `0x1043`,
+  after the extensions' 64. When Select is still down, the list was opened by holding it, and its release would
+  choose the first row: the core binds Select to a function that only rebinds it, so choosing starts at the next
+  press.
+- **Choosing.** Select calls `choose` with the highlighted row (`0x1b758`). `redraw_row(row)` highlights the row
+  again through `0xc60ac`, which asks for its text and redraws it in place. `close_list()` goes back as Menu does.
+- **Closing.** Menu, `close_list`, and opening another list all close the open list, call its `closed`, and put
+  back the browse object's row count from before the first list opened, so Apple's list underneath counts its own
+  rows again. A list can also go another way, Hold Menu's jump home for one; the core hooks Apple's Artists count,
+  `0xe049c`, which runs whenever an Artists list opens, and closes the open list there too, before its rows could
+  show on the Artists screen.
+- **Limits.** One list at a time. Rows are text with Apple's arrow. The highlight starts at the top. Holding Select on an Artists row can't open a list,
+  because the list screen is the one showing.
+
+[Custom EQ](../extensions/custom-eq/) and [Up Next](../extensions/up-next/) use it, and Up Next's test opens both of
+their lists in one run.
+
 ## The load log
 
 `RainbOS\load.txt`, rewritten at the parse driver and at each report tick while it has new lines, on battery
 only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; see [Earlier boots](#where-it-runs).
 
 ```text
-RainbOS 4G loader, API 1.2
+RainbOS 4G loader, API 1.3
 refuse BIG.RBX: its header gives sizes the loader does not accept
 refuse CUT.RBX: the file is shorter than its header says, 204 bytes
-load HELLO.RBX: API 1.2, 1 hook, 428 bytes at 0x11f2bbf8
+load HELLO.RBX: API 1.3, 1 hook, 428 bytes at 0x11f2bbf8
 hello: the About screen's version reads RainbOS
 hello: Music ends with Hello
 hook about_version at 0x766c4
 refuse HELLO2.RBX: about_version at 0x766c4 is taken by HELLO.RBX
-refuse API2.RBX: built for API 2.2, the core has 1.2
+refuse API2.RBX: built for API 2.3, the core has 1.3
 menu 0x25ee: 1 of 1 item added, 9 items
 ```
 
