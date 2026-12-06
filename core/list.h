@@ -9,6 +9,8 @@
 #define LIST_CHOOSE_ID (LIST_FIRST_ID + 1)
 #define LIST_BACK_ID (LIST_FIRST_ID + 2)
 #define LIST_RELEASE_ID (LIST_FIRST_ID + 3)
+/* Lists open at once, each opened from the one before it. */
+#define LIST_DEPTH 8
 
 extern const rainbos_function list_functions[LIST_FUNCTIONS];
 

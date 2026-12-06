@@ -29,8 +29,8 @@ extensions. The core does eleven things.
   `RainbOS\load.txt`. See [Extensions](#extensions).
 - **Strings and menu items.** It answers Apple's resource lookups for the strings extensions register, and gives
   Apple's menu builder a copy of each menu extensions add items to, Settings included. See [Strings and menu items](#strings-and-menu-items).
-- **Lists.** It opens a list an extension describes on Apple's list screen, with a title, rows of text, Select and
-  Menu. See [Lists](#lists).
+- **Lists.** It opens a list an extension describes on Apple's list screens, with a title, rows of text, Select and
+  Menu, and a list from a list, with Menu going back a level. See [Lists](#lists).
 - **Disk type.** Apple's music read-ahead cache asks for 128 blocks of 256 KiB and takes all of the heap but about
   2 MiB. At boot the core reads the disk's model and firmware revision, which Apple keeps from the
   IDENTIFY reply in the ATA device object at `*0x1041fb90`. A disk is a hard disk when the model names Toshiba,
@@ -451,37 +451,51 @@ Extensions no longer hook `0x755d8`: the core holds it, so `apple.ld` no longer 
 
 ### Lists
 
-[`list.c`](list.c) opens a list for an extension on Apple's list screen `0x2610`, the Artists screen, as
-[ticket 0045's findings](../../rainbow-ipod-installer/docs/research/apple-list-screens.md#proposal) propose. The
+[`list.c`](list.c) opens a list for an extension on Apple's browse list screens, as
+[ticket 0045's findings](../../rainbow-ipod-installer/docs/research/apple-list-screens.md#proposal) propose, and a
+list from a list, as [ticket 0053's](../../rainbow-ipod-installer/docs/research/nested-lists.md) found. The
 extension describes it in a `struct rainbos_list`: a title's string ID, a row count, `row_text(row)`, which returns
 the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list has gone. Either function may be 0.
 
-- **Rows.** The browse object answers the list screen's row text through its vtable word `0x262fc`, Apple's
-  `0x48ffc`. Before it loads any extension, the core points that word at `list_rows`, which answers `'Str '`
-  `0x336c` from the open list and passes everything else to Apple's method. So the word is the core's: an
-  extension's `patch_word` on it is refused. Apple draws each row before it asks for the next, so `row_text` may
-  return the same buffer every time.
+- **Screens.** Four of Apple's list screens are built alike and answered by the browse object, each with its own
+  row count field and row string: Artists' `0x2610` (count `+0x150c`, value `0x3304`, rows `0x336c`), Albums'
+  `0x260f` (`+0x1504`, `0x3302`, `0x336a`), Genres' `0x2612` (`+0x1510`, `0x3305`, `0x336d`) and Playlists'
+  `0x260d` (`+0x1514`, `0x3306`, `0x336e`). A list goes on the first of them that is not showing, because pushing
+  the screen showing leaves the wheel dead, and that no level of Apple's in the way back uses, found by its on-enter
+  handler (`0x83c`, `0x82c`, `0x842`, `0x807`), because Apple does not count that screen's rows again when Menu
+  returns to it. From Music a list goes on Artists' screen, a list from it on Albums', and a third on Artists' again.
+- **Rows.** The browse object answers the screens' row text through its vtable word `0x262fc`, Apple's
+  `0x48ffc`. Before it loads any extension, the core points that word at `list_rows`, which answers each screen's
+  row string from the latest list on that screen that is still on the way back, and passes everything else to
+  Apple's method. So the word is the core's: an extension's `patch_word` on it is refused. Apple draws each row
+  before it asks for the next, so `row_text` may return the same buffer every time.
 - **Opening.** `open_list(list)` sets the next screen's title (`0x1ba10`, `0x1b848`), writes the row count to the
-  browse object's `+0x150c` and tells the list it changed (`'VMax'` `0x3304`), and sets an on-enter handler, as
+  screen's field in the browse object and tells the list it changed (`'VMax'`), and sets an on-enter handler, as
   Artists does. Apple runs that handler after a menu item's action returns, and also after a key handler returns,
-  so a list opens the same way from a Music or Settings item and from a hook on a key's path such as
-  `site_hold_add`. Opening one from another list's `choose` was not tried. The handler shows the list header (`0x1bad8`), pushes the screen (`0x74a`) and
-  binds Menu and Select, `(3, 0x6e)` and `(3, 0x6f)`, to the core's functions, global IDs `0x1040` to `0x1043`,
-  after the extensions' 64. When Select is still down, the list was opened by holding it, and its release would
-  choose the first row: the core binds Select to a function that only rebinds it, so choosing starts at the next
-  press.
+  so a list opens the same way from a Music or Settings item, from a hook on a key's path such as
+  `site_hold_add`, and from another list's `choose`. The handler shows the list header (`0x1bad8`), pushes the
+  screen (`0x74a`) and binds Menu and Select, `(3, 0x6e)` and `(3, 0x6f)`, to the core's functions, global IDs
+  `0x1040` to `0x1043`, after the extensions' 64. When Select is still down, the list was opened by holding it,
+  and its release would choose the first row: the core binds Select to a function that only rebinds it, so
+  choosing starts at the next press.
+- **Levels.** Apple keeps a record for each screen level it enters, at the screen controller's `+0x104`, with the
+  level under it at `+4` and the level's on-enter handler at `+8`, and on Menu runs the handler of the level it
+  returns to. The core keeps each open list with its level's record, its screen and its highlighted row when the
+  next list opened, up to 8. A list opened while the open list's level is showing goes over it; opened from
+  anywhere else, it closes the open lists first. When Menu returns to a list's level, the core's on-enter handler
+  closes the lists above it, writes its count again and highlights its row (`0xc60ac`). Apple restores the title.
 - **Choosing.** Select calls `choose` with the highlighted row (`0x1b758`). `redraw_row(row)` highlights the row
   again through `0xc60ac`, which asks for its text and redraws it in place. `close_list()` goes back as Menu does.
-- **Closing.** Menu, `close_list`, and opening another list all close the open list, call its `closed`, and put
-  back the browse object's row count from before the first list opened, so Apple's list underneath counts its own
-  rows again. A list can also go another way, Hold Menu's jump home for one; the core hooks Apple's Artists count,
-  `0xe049c`, which runs whenever an Artists list opens, and closes the open list there too, before its rows could
-  show on the Artists screen.
-- **Limits.** One list at a time. Rows are text with Apple's arrow. The highlight starts at the top. Holding Select on an Artists row can't open a list,
-  because the list screen is the one showing.
+- **Closing.** Menu and `close_list` close the top list and call its `closed`; the list under it shows again. When
+  no list is left on a screen, the core puts back the browse object's count for it from before the first list
+  used it, so Apple's list on it counts its own rows again. A list can also go another way, Hold Menu's jump home
+  for one: its rows stop answering once its level is off the way back, and the core closes it when the next list
+  opens, or at Apple's Artists count, `0xe049c`, which runs whenever an Artists list opens.
+- **Limits.** 8 lists deep. Rows are text with Apple's arrow. A new list's highlight starts at the top.
 
 [Custom EQ](../extensions/custom-eq/) and [Up Next](../extensions/up-next/) use it, and Up Next's test opens both of
-their lists in one run.
+their lists in one run. [`research/0053-nested-list`](../research/0053-nested-list/) opens three levels from Music
+and from a hold on an artist.
 
 ## The load log
 

@@ -1,11 +1,14 @@
-/* Extension lists, API 1.3: one list at a time on Apple's list screen 0x2610, the Artists screen, with the rows an
- * extension gives. The installer repository's docs/research/apple-list-screens.md describes the screen; its stub,
- * ticket 0045, and Custom EQ, ticket 0073, opened lists this way before the core did.
+/* Extension lists, API 1.3: lists on Apple's browse list screens, with the rows an extension gives, each opened from
+ * a menu item, a key's hook, or the list before it. The installer repository's docs/research/apple-list-screens.md
+ * describes the screens and docs/research/nested-lists.md how a list opens from a list; its stubs, tickets 0045 and
+ * 0053, and Custom EQ, ticket 0073, opened lists this way before the core did.
  *
- * The browse object answers the screen's rows through its vtable word 0x262fc. The core points that word at
- * list_rows at boot, which answers from the open list and passes everything else to Apple's method. Opening a list
- * sets the next screen's title and the browse object's row count, and binds Select and Menu to the core's own
- * functions, which call the extension. */
+ * The browse object answers the screens' rows through its vtable word 0x262fc. The core points that word at
+ * list_rows at boot, which answers from the open lists and passes everything else to Apple's method. Opening a list
+ * picks a screen that is not showing, sets the next screen's title and the browse object's row count for that
+ * screen, and binds Select and Menu to the core's own functions, which call the extension. Apple keeps a record of
+ * each level it enters and runs the level's on-enter handler again when Menu comes back to it; the core's handler
+ * then shows that level's list again, with its count and highlight. */
 
 #include "rainbos.h"
 #include "list.h"
@@ -45,7 +48,6 @@ extern void core_sync_code(void);
 #define TITLE_ELEMENT 0x261f
 #define TITLE_PROVIDER 0x80
 #define HEADER_VIEW 0x261d
-#define LIST_SCREEN 0x2610
 #define GROUP_3 3
 /* Select's bit in the buttons the click wheel driver holds. Releasing Select is the key (3, 0x6f), a click on a
  * row; holding it, which can open a list, is (2, 0x6f), and its release is a click too. */
@@ -58,25 +60,54 @@ extern void core_sync_code(void);
 #define LIST_SCREEN_VIEW 0x24
 #define LIST_VIEW_KIND 0x1700
 
-/* The browse object: its vtable, the row text method's word, and the row count the list reads. Vtable words hold
- * offsets from the vtable. */
+/* The browse object: its vtable, the row text method's word, and its method that tells a list a value changed.
+ * Vtable words hold offsets from the vtable. */
 #define BROWSE_VTABLE 0x26294u
 #define BROWSE_ROWS_WORD 0x262fcu
 #define BROWSE_ROWS_STOCK 0x48ffcu
-#define BROWSE_COUNT 0x150c
 #define BROWSE_CHANGED 0x48
 #define TYPE_STR 0x53747220u  /* 'Str ' */
 #define TYPE_VMAX 0x564d6178u /* 'VMax' */
-#define ROW_TEXT 0x336c
-#define COUNT_ID 0x3304
+
+/* The screen controller's current level, a record Apple makes when a screen is entered: +4 is the level under it, +8
+ * its on-enter handler, which Apple runs again when Menu comes back to the level. */
+#define CONTROLLER_LEVEL 0x104
+#define LEVEL_UNDER 4
+#define LEVEL_ON_ENTER 8
+#define LEVEL_WALK 32
+/* The list's current screen, whose ID is at +0x1c. */
+#define LIST_SCREEN 0x20
+#define VIEW_ID 0x1c
+
+/* Apple's list screens that the browse object answers, each with its count's value ID and field in the browse
+ * object, its rows' string ID, and the on-enter handler of Apple's own level on it. Pushing a screen that is already
+ * showing leaves the wheel dead, so a list opened from a list goes on another screen; and a screen Apple's own level
+ * under it uses keeps Apple's rows. */
+static const struct screen {
+    unsigned short view, count_id, count, rows, apple_enter;
+} screens[] = {
+    {0x2610, 0x3304, 0x150c, 0x336c, 0x83c}, /* Artists */
+    {0x260f, 0x3302, 0x1504, 0x336a, 0x82c}, /* Albums */
+    {0x2612, 0x3305, 0x1510, 0x336d, 0x842}, /* Genres */
+    {0x260d, 0x3306, 0x1514, 0x336e, 0x807}, /* Playlists */
+};
+#define SCREENS (sizeof screens / sizeof screens[0])
+#define NO_SCREEN SCREENS
 
 typedef int (*rows_method)(u32 self, u32 type, u32 id, u32 index, u32 *out);
 
-/* The open list, or 0. */
-static const struct rainbos_list *open;
+/* The open lists, each opened from the one before it: the list, Apple's record of its level once entered, the
+ * screen it shows on, and its highlighted row when the next list opened. */
+static struct level {
+    const struct rainbos_list *list;
+    u32 record, screen, row;
+} levels[LIST_DEPTH];
+static u32 depth;
 static u32 installed;
-/* The browse object's Artists count before the first list opened. */
-static u32 saved_count;
+/* The screen controller's C object, once a list has opened. */
+static u32 controller_object;
+/* Each screen's count in the browse object before a list used it. */
+static u32 saved_count[SCREENS];
 
 static u32 word(u32 address) { return *(volatile u32 *)address; }
 
@@ -108,15 +139,45 @@ static void call(u32 id, u32 nargs, u32 *argv)
     apple_store_ref(&slot, NIL);
 }
 
-/* The browse object's row text method, in place of Apple's: the open list's rows. */
+static u32 current_level(void)
+{
+    return controller_object ? word(controller_object + CONTROLLER_LEVEL) : 0;
+}
+
+/* Whether a level is still on the screens' way back: not yet shown, or Menu has not gone back past it. A list left
+ * another way, Hold Menu's jump home for one, stays in levels until the next list opens. */
+static int live(const struct level *v)
+{
+    u32 r = current_level(), n;
+    if (!v->record)
+        return 1;
+    for (n = 0; r && n < LEVEL_WALK; n++, r = word(r + LEVEL_UNDER))
+        if (r == v->record)
+            return 1;
+    return 0;
+}
+
+/* The list screen showing, or NO_SCREEN. */
+static u32 showing(void)
+{
+    u32 list = native(G_LIST), view = list ? word(list + LIST_SCREEN) : 0, i;
+    for (i = 0; view && i < SCREENS; i++)
+        if ((word(view + VIEW_ID) & 0xffff) == screens[i].view)
+            return i;
+    return NO_SCREEN;
+}
+
+/* The browse object's row text method, in place of Apple's: on each screen, the rows of the latest list on it. */
 static int list_rows(u32 self, u32 type, u32 id, u32 index, u32 *out)
 {
-    const struct rainbos_list *l = open;
-    if (l && type == TYPE_STR && id == ROW_TEXT) {
-        const char *text = index < l->rows ? l->row_text(index) : 0;
-        *out = (u32)(text ? text : "");
-        return 1;
-    }
+    if (type == TYPE_STR)
+        for (u32 d = depth; d--;)
+            if (screens[levels[d].screen].rows == id && live(&levels[d])) {
+                const struct rainbos_list *l = levels[d].list;
+                const char *text = index < l->rows ? l->row_text(index) : 0;
+                *out = (u32)(text ? text : "");
+                return 1;
+            }
     return ((rows_method)(BROWSE_VTABLE + BROWSE_ROWS_STOCK))(self, type, id, index, out);
 }
 
@@ -130,41 +191,90 @@ void list_install(void)
     installed = 1;
 }
 
-/* The list has gone. */
-void list_left(void)
-{
-    const struct rainbos_list *l = open;
-    open = 0;
-    if (l && l->closed)
-        l->closed();
-}
-
-/* Tells the list that the browse object's row count has changed, so that it asks again. */
+/* Tells the lists that the browse object's count with this value ID has changed, so that they ask again. */
 static void count_changed(u32 browse, u32 id)
 {
     u32 vtable = word(browse);
     ((void (*)(u32, u32, u32))(vtable + word(vtable + BROWSE_CHANGED)))(browse, TYPE_VMAX, id);
 }
 
-/* After the list's screen has gone: the browse object's count as it was. */
-static void refresh_under(void)
+/* Shows a level's list on its screen: its row count, which also sends the highlight to the top. */
+static void show_count(u32 browse, const struct level *v)
 {
-    u32 browse = native(G_BROWSE);
-    if (browse)
-        *(volatile u32 *)(browse + BROWSE_COUNT) = saved_count;
+    const struct screen *s = &screens[v->screen];
+    *(volatile u32 *)(browse + s->count) = v->list->rows;
+    count_changed(browse, s->count_id);
+}
+
+/* The top list has gone. When no list is left on its screen, the browse object's count for it is Apple's again. */
+static void drop(void)
+{
+    struct level *v = &levels[--depth];
+    const struct rainbos_list *l = v->list;
+    u32 browse = native(G_BROWSE), d;
+    for (d = 0; d < depth && levels[d].screen != v->screen; d++)
+        ;
+    if (d == depth && browse)
+        *(volatile u32 *)(browse + screens[v->screen].count) = saved_count[v->screen];
+    if (l->closed)
+        l->closed();
+}
+
+/* Every list has gone. */
+void list_left(void)
+{
+    while (depth)
+        drop();
+}
+
+/* Whether a screen is in use: showing, or under Apple's own level on it, which needs its rows when Menu comes back. */
+static int in_use(u32 i, u32 shown)
+{
+    u32 r = current_level(), n;
+    if (i == shown)
+        return 1;
+    for (n = 0; r && n < LEVEL_WALK; n++, r = word(r + LEVEL_UNDER))
+        if (word(r + LEVEL_ON_ENTER) == RAINBOS_TAG_ID(screens[i].apple_enter))
+            return 1;
+    return 0;
+}
+
+static u32 free_screen(void)
+{
+    u32 shown = showing(), i;
+    for (i = 0; i < SCREENS; i++)
+        if (!in_use(i, shown))
+            return i;
+    /* Every screen is in use: any other than the one showing. */
+    return shown == 0 ? 1 : 0;
 }
 
 static int enter_list(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 {
-    u32 controller = native(G_CONTROLLER), list = native(G_LIST), screen = TAG_INT(LIST_SCREEN);
+    u32 controller = native(G_CONTROLLER), list = native(G_LIST), browse = native(G_BROWSE), record, d, back = 0;
+    u32 screen, view;
     (void)receiver, (void)nargs, (void)argv, (void)result;
-    if (!controller || !list)
+    if (!controller || !list || !browse || !depth)
         return 1;
+    record = word(controller + CONTROLLER_LEVEL);
+    /* Menu came back to a list's level: the lists above it have gone. */
+    for (d = 0; d < depth; d++)
+        if (levels[d].record == record) {
+            while (depth > d + 1)
+                drop();
+            show_count(browse, &levels[d]);
+            back = 1;
+        }
+    if (!back)
+        levels[depth - 1].record = record;
+    screen = TAG_INT(screens[levels[depth - 1].screen].view);
     apple_list_header(list, HEADER_VIEW);
     call(F_PUSH, 1, &screen);
+    if (back && (view = apple_view_find(word(list + LIST_SCREEN_VIEW), LIST_VIEW_KIND)))
+        apple_list_select(view, levels[depth - 1].row);
     apple_on_key(controller, GROUP_3, KEY_MENU, RAINBOS_TAG_ID(LIST_BACK_ID));
     apple_on_key(controller, GROUP_3, KEY_CLICK,
-                 RAINBOS_TAG_ID(BUTTONS & BUTTON_SELECT ? LIST_RELEASE_ID : LIST_CHOOSE_ID));
+                 RAINBOS_TAG_ID(!back && BUTTONS & BUTTON_SELECT ? LIST_RELEASE_ID : LIST_CHOOSE_ID));
     return 1;
 }
 
@@ -180,7 +290,7 @@ static int release(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 
 static int choose_row(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 {
-    const struct rainbos_list *l = open;
+    const struct rainbos_list *l = depth ? levels[depth - 1].list : 0;
     u32 list = native(G_LIST), row;
     (void)receiver, (void)nargs, (void)argv, (void)result;
     if (!l || !list || (row = apple_list_row(list)) >= l->rows)
@@ -190,12 +300,23 @@ static int choose_row(u32 receiver, u32 nargs, u32 *argv, u32 *result)
     return 1;
 }
 
+/* Back a level, as Menu goes: the top list goes, and Apple's back runs the on-enter handler of the level under it,
+ * which shows that list again if it is one. */
+static void back(u32 nargs, u32 *argv)
+{
+    drop();
+    call(F_BACK, nargs, argv);
+    if (depth && levels[depth - 1].record != current_level())
+        list_left();
+}
+
 static int leave_list(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 {
     (void)receiver, (void)result;
-    list_left();
-    call(F_BACK, nargs, argv);
-    refresh_under();
+    if (depth)
+        back(nargs, argv);
+    else
+        call(F_BACK, nargs, argv);
     return 1;
 }
 
@@ -203,18 +324,34 @@ const rainbos_function list_functions[LIST_FUNCTIONS] = {enter_list, choose_row,
 
 int list_open(const struct rainbos_list *l)
 {
-    u32 controller = native(G_CONTROLLER), browse = native(G_BROWSE);
-    if (!installed || !l || !controller || !browse)
+    u32 controller = native(G_CONTROLLER), browse = native(G_BROWSE), list = native(G_LIST), d;
+    struct level *v;
+    if (!installed || !l || !controller || !browse || !list)
         return -1;
-    if (!open)
-        saved_count = word(browse + BROWSE_COUNT);
-    list_left();
-    open = l;
+    controller_object = controller;
+    /* A list opened but not yet shown gives way to this one. */
+    if (depth && !levels[depth - 1].record)
+        drop();
+    /* Opened from the list showing, it goes over it; otherwise every list has gone. */
+    if (depth && levels[depth - 1].record != word(controller + CONTROLLER_LEVEL))
+        list_left();
+    if (depth == LIST_DEPTH)
+        return -1;
+    if (depth)
+        levels[depth - 1].row = apple_list_row(list);
+    v = &levels[depth];
+    v->list = l;
+    v->record = 0;
+    v->screen = free_screen();
+    for (d = 0; d < depth && levels[d].screen != v->screen; d++)
+        ;
+    if (d == depth)
+        saved_count[v->screen] = word(browse + screens[v->screen].count);
+    depth++;
     apple_title_save(controller, TITLE_ELEMENT);
     apple_title(controller, TITLE_ELEMENT, l->title, TITLE_PROVIDER);
     apple_clear_key(controller, GROUP_3, KEY_3_10);
-    *(volatile u32 *)(browse + BROWSE_COUNT) = l->rows;
-    count_changed(browse, COUNT_ID);
+    show_count(browse, v);
     apple_on_enter(controller, RAINBOS_TAG_ID(LIST_ENTER_ID));
     apple_on_return(controller, RAINBOS_TAG_ID(F_DEFAULT_KEYS));
     return 0;
@@ -224,15 +361,12 @@ int list_open(const struct rainbos_list *l)
 void list_redraw(unsigned row)
 {
     u32 list = native(G_LIST), view;
-    if (open && list && (view = apple_view_find(word(list + LIST_SCREEN_VIEW), LIST_VIEW_KIND)))
+    if (depth && list && (view = apple_view_find(word(list + LIST_SCREEN_VIEW), LIST_VIEW_KIND)))
         apple_list_select(view, row);
 }
 
 void list_close(void)
 {
-    if (!open)
-        return;
-    list_left();
-    call(F_BACK, 0, 0);
-    refresh_under();
+    if (depth)
+        back(0, 0);
 }
