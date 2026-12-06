@@ -65,7 +65,7 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   with its own end-to-end test.
   `gapless` plays an album from one track into the next with no silence and no fade, switched in Settings, with its
   own end-to-end test.
-  `up-next` adds Play Next and Play Later to a hold of Select on a song or album, and an Up Next list to Music, with
+  `up-next` adds Play Next and Play Last to a hold of Select on a song, album or artist, and an Up Next list to Music, with
   its own end-to-end test.
   `long-names` scrolls the highlighted row of a music list when its name is too wide, with its own end-to-end test.
   `quick-scroll` shows a large letter when the wheel spins fast in Songs, Artists, Albums, Genres and Composers, and
@@ -73,5 +73,7 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.
+- [`tools/regress.py`](tools/regress.py): the full regression. It runs every suite in `core/` and `extensions/`,
+  six at a time, with each suite's output in `build/regress/`; `-j` sets how many at once.
 - [`tools/armv4t-spike/`](tools/armv4t-spike/) — an unproven ARMv4T compile-and-link spike. Read its README
   before trusting it. It shows how to assemble and link at an absolute address; it does not show code that runs.
