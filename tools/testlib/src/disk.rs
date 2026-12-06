@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn the_volume_reads_back_through_the_partition_table() {
-        let lib = library::build(&Options { tracks: 30, seed: 7, audio: true, audiobooks: false, tone_hz: None });
+        let lib = library::build(&Options { tracks: 30, seed: 7, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false });
         let db = crate::itunesdb::build(&lib);
         let vol = build_volume(&lib, &db, &[], 4096, 0);
         let disk = image(&vol);

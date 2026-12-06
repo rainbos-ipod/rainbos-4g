@@ -89,6 +89,8 @@ pub struct Options {
     pub audiobooks: bool,
     /// Give every song a 1-second WAV sine of this frequency instead of a silent MP3; implies `audio`.
     pub tone_hz: Option<u32>,
+    /// With `tone_hz`, put the sine in the left channel only and leave the right silent.
+    pub tone_left_only: bool,
 }
 
 pub struct Library {
@@ -99,6 +101,7 @@ pub struct Library {
     /// The one file every song uses, when songs have audio: a silent MP3, or a WAV tone with `--tone`.
     pub song_audio: Option<Vec<u8>>,
     pub tone_hz: Option<u32>,
+    pub tone_left_only: bool,
 }
 
 pub struct Counts {
@@ -161,7 +164,7 @@ pub fn build(opts: &Options) -> Library {
 
     let song_audio = match opts.tone_hz {
         Some(hz) => {
-            let t = wav::tone(hz, 1000);
+            let t = wav::tone(hz, 1000, opts.tone_left_only);
             Some((t.bytes, t.length_ms))
         }
         None => opts.audio.then(|| mp3::silent(1000)).map(|a| (a.bytes, a.length_ms)),
@@ -284,6 +287,7 @@ pub fn build(opts: &Options) -> Library {
         playlists,
         song_audio: song_audio.map(|(bytes, _)| bytes),
         tone_hz: opts.tone_hz,
+        tone_left_only: opts.tone_left_only,
     }
 }
 
@@ -322,6 +326,7 @@ impl Library {
             c.compilations,
             c.playlists,
             match (self.tone_hz, &self.song_audio) {
+                (Some(hz), _) if self.tone_left_only => format!("{hz} Hz WAV tone, left channel only"),
                 (Some(hz), _) => format!("{hz} Hz WAV tone"),
                 (None, Some(_)) => "silent MP3".to_string(),
                 (None, None) => "none".to_string(),

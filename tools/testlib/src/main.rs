@@ -16,6 +16,7 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
   --audio               give every song a 1-second silent MP3
   --tone <hz>           give every song a 1-second WAV sine of <hz> instead, 16-bit stereo 44.1 kHz at
                         half of full scale
+  --left-only           with --tone, put the sine in the left channel only and leave the right silent
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
   --cluster-bytes <n>   FAT32 cluster size (default 4096)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
@@ -42,7 +43,7 @@ fn run() -> Result<(), String> {
         _ => {}
     }
     let mut opts = ImageOptions {
-        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None },
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false },
         cluster_bytes: 4096,
         volume_mib: 0,
         files: Vec::new(),
@@ -63,6 +64,7 @@ fn run() -> Result<(), String> {
                 }
                 opts.library.tone_hz = Some(hz);
             }
+            "--left-only" => opts.library.tone_left_only = true,
             "--audiobooks" => opts.library.audiobooks = true,
             "--cluster-bytes" => opts.cluster_bytes = num(&val()?)? as u32,
             "--volume-mib" => opts.volume_mib = num(&val()?)?,
@@ -79,6 +81,9 @@ fn run() -> Result<(), String> {
         }
     }
     opts.library.tracks = tracks.ok_or("--tracks is required")?;
+    if opts.library.tone_left_only && opts.library.tone_hz.is_none() {
+        return Err("--left-only needs --tone".into());
+    }
     let out = out.ok_or("--out is required")?;
     if !opts.cluster_bytes.is_power_of_two() || !(512..=65536).contains(&opts.cluster_bytes) {
         return Err("--cluster-bytes must be a power of two from 512 to 65536".into());

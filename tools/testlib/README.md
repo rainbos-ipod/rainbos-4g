@@ -14,6 +14,7 @@ cargo build --release
 target/release/testlib --tracks 5000 --out lib5000.img
 target/release/testlib --tracks 100 --audio --audiobooks --out books.img --manifest books.txt
 target/release/testlib --tracks 100 --tone 441 --out tone441.img
+target/release/testlib --tracks 10 --tone 100 --left-only --out left100.img
 target/release/testlib m4b --hours 28 --rate 44100 --channels 2 --out B28H44S.m4b
 target/release/testlib --tracks 100 --add RainbOS/hello.txt=hello.txt --out core.img
 target/release/testlib cat after.img RainbOS/heap.txt
@@ -62,6 +63,9 @@ phase 0, the same in both channels, with a peak of 16,384 (half of full scale, -
 the tracks `WAV ` with the kind "WAV audio file". The samples are rounded from `f64::sin`, so the same frequency
 gives the same bytes. rainbow-emu's `--wav` recording checks what the firmware plays from it: stock 3.1.1 plays
 the samples unchanged, but stops each track 1,152 frames short of its end and leaves silence between tracks.
+
+`--left-only` with `--tone` puts the same sine in the left channel only and leaves the right silent, for checking
+what moves sound between channels, such as crossfeed.
 
 `--audiobooks` adds 21 long `.m4b` files of silent AAC-LC, built bit by bit: 4, 12, 14, 26 and 28 hours, each at
 44.1 and 22.05 kHz, mono and stereo, plus a 4-hour stereo file with a version 1 `mdhd`. The media timescale is the
