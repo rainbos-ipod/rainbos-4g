@@ -141,3 +141,22 @@ site_gl_worker_dsp   = 0x15a8c4; /* the output worker is about to run the DSP on
                                     add r1, r4, #0x88 */
 site_gl_worker_bytes = 0x15a8cc; /* the output worker has run the DSP, r0 the bytes to submit, r4 the output queue,
                                     whose slot is at + 0xdc; mov r5, r0 */
+
+/* The playing queue, ticket 0075. The music manager holds the playing queue at + 0x44, On-The-Go at + 0x48, the
+   database at + 0xa70 and the browse filter byte at + 0xa78; [manager] is the preferences object and its + 4 the
+   audio object, whose + 0x2a4 is the queue it plays and + 0x2a8 the playing entry. A list's root entry is at + 0x24
+   and holds its track count, a halfword, at + 0x2e; an entry holds its list at + 0, its next entry at + 8 and its
+   track record at + 0x20. See docs/research/up-next-queue.md. */
+site_hold_add        = 0xb1cd4;  /* Apple's hold-Select add to On-The-Go, apple_hold_add, from every browse list: r0
+                                    the manager, r1 the row, or -1 for the chosen album or artist; push */
+site_append          = 0x47ea4;  /* apple_append's first instruction: r0 the entry to copy, r1 the target list, r2 the
+                                    position; push */
+apple_hold_add       = 0xb1cd4;  /* (manager, row) -> 0, or -0x29 when On-The-Go would pass 1,000 songs */
+apple_append         = 0x47ea4;  /* (entry, list, position, 0) -> the copy, or 0: position 0 is the end, or points at
+                                    {parent, after}, after 0 first, -1 last, or an entry to go after */
+apple_add_row        = 0x472f0;  /* (manager, browse list, order, filter, row, target): copies the row's song into
+                                    target, at its end, holding the database around it */
+apple_add_all        = 0x48878;  /* (manager, browse list, order, filter, target): copies every song the browse
+                                    list keeps, as for an album or artist, at the end */
+apple_count_all      = 0x4de7c;  /* (manager, browse list, 1, &count, 0, 0): how many songs apple_add_all adds */
+apple_play_order     = 0x79418;  /* (manager) -> the order the browse list is walked in */

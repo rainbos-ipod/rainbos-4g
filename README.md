@@ -65,6 +65,8 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   with its own end-to-end test.
   `gapless` plays an album from one track into the next with no silence and no fade, switched in Settings, with its
   own end-to-end test.
+  `up-next` adds Play Next and Play Later to a hold of Select on a song or album, and an Up Next list to Music, with
+  its own end-to-end test.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.
