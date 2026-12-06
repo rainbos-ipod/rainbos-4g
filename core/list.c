@@ -350,7 +350,10 @@ int list_open(const struct rainbos_list *l)
     depth++;
     apple_title_save(controller, TITLE_ELEMENT);
     apple_title(controller, TITLE_ELEMENT, l->title, TITLE_PROVIDER);
+    /* Saved on the screen showing, as Apple's lists save Play/Pause: Menu back to it binds them as they were. */
     apple_clear_key(controller, GROUP_3, KEY_3_10);
+    apple_clear_key(controller, GROUP_3, KEY_MENU);
+    apple_clear_key(controller, GROUP_3, KEY_CLICK);
     show_count(browse, v);
     apple_on_enter(controller, RAINBOS_TAG_ID(LIST_ENTER_ID));
     apple_on_return(controller, RAINBOS_TAG_ID(F_DEFAULT_KEYS));

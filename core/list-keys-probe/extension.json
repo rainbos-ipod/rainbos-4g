@@ -1,0 +1,8 @@
+{
+  "name": "list-keys-probe",
+  "sources": ["probe.c"],
+  "hooks": [
+    {"site": "k_seen", "handler": "on_seen"},
+    {"site": "k_action", "handler": "on_action"}
+  ]
+}

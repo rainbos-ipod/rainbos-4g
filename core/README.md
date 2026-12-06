@@ -472,7 +472,10 @@ the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list
   screen's field in the browse object and tells the list it changed (`'VMax'`), and sets an on-enter handler, as
   Artists does. Apple runs that handler after a menu item's action returns, and also after a key handler returns,
   so a list opens the same way from a Music or Settings item, from a hook on a key's path such as
-  `site_hold_add`, and from another list's `choose`. The handler shows the list header (`0x1bad8`), pushes the
+  `site_hold_add`, and from another list's `choose`. Before it sets the handler, `open_list` saves Play/Pause, Menu
+  and Select, `(3, 0x10)`, `(3, 0x6e)` and `(3, 0x6f)`, on the screen showing with member `0x6c` (`0x1b9e0`), so
+  Menu back to that screen binds them as they were, as [ticket 0055](../../rainbow-ipod-installer/docs/research/list-key-codes.md)
+  found Apple's lists save Play/Pause. The handler shows the list header (`0x1bad8`), pushes the
   screen (`0x74a`) and binds Menu and Select, `(3, 0x6e)` and `(3, 0x6f)`, to the core's functions, global IDs
   `0x1040` to `0x1043`, after the extensions' 64. When Select is still down, the list was opened by holding it,
   and its release would choose the first row: the core binds Select to a function that only rebinds it, so
@@ -494,7 +497,10 @@ the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list
 
 [Custom EQ](../extensions/custom-eq/) and [Up Next](../extensions/up-next/) use it, and Up Next's test opens both of
 their lists in one run. [`research/0053-nested-list`](../research/0053-nested-list/) opens three levels from Music
-and from a hold on an artist.
+and from a hold on an artist. [`test_list_keys.py`](test_list_keys.py) checks, with the probe extension in
+[`list-keys-probe`](list-keys-probe/) logging the handler Apple's key dispatcher runs, that Select, Menu and
+Play/Pause run Apple's handlers after a list from Music, a list two levels deep, Up Next's Options and Hold Menu's
+jump home from a nested list.
 
 ## The load log
 
