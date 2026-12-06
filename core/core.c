@@ -25,6 +25,9 @@ extern void apple_free(void *block);
 extern u32 *apple_new_function(u32 parent, rainbos_function entry, u32 nargs, u32 flags, u32 scope, u32 tagged_id);
 extern u32 apple_resource(u32 type, int id);
 
+/* eq.c */
+extern int core_eq_fast_init(void);
+
 /* hooks.S */
 extern void core_sync_code(void);
 extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displaced[], ext_trampoline_return[],
@@ -1216,6 +1219,8 @@ void core_boot(u32 driver)
     if (state.booted)
         return;
     boot();
+    if (!core_eq_fast_init())
+        api_log("eq: fast RAM at 0x40000434 does not hold the core's filter passes; the EQ runs them from SDRAM");
     load_extensions();
     menus_ready = 1;
     sample("boot");

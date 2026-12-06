@@ -60,6 +60,10 @@ extensions. The core does eleven things.
   preset that boosts clips loud music at its boost: R & B adds +7.4 dB near 100 Hz. As Apple's EQ loader fills
   the EQ block, [`eq.c`](eq.c) lowers the preset's software stages by their peak gain. See [The EQ
   pre-cut](#the-eq-pre-cut).
+- **Fast EQ.** Apple's EQ scales every sample into a 32-bit buffer and back whenever EQ is on and runs each filter
+  stage as a separate pass with its history shuffled between registers. [`eq.c`](eq.c)'s `core_eq_run` and the
+  filter passes in [`eqfast.S`](eqfast.S) give the same samples, bit for bit, for about a third fewer CPU
+  instructions with software stages and none without, from the fast RAM Apple's EQ code used. See [The fast EQ](#the-fast-eq).
 - **WAV fix.** Apple's WAV decoder (`0x4f05c`) computes the bytes left as the data's end minus the position plus one
   slot, so it stops a slot early and every WAV track loses its last 1,152 frames, 26 ms. `WAV_FIXES` in `build.py`
   turns the add at `0x4f09c` into `mov r0, r0`, so the decoder reads the remainder into its last slot and zero-fills
@@ -86,14 +90,15 @@ python3 core/build.py --stock $S
 python3 core/build_ext.py --stock $S extensions/hello
 python3 core/test_e2e.py
 python3 core/test_eq.py
+python3 core/test_eq_speed.py
 python3 core/test_audiobooks.py
 ```
 
-`build.py` compiles `core.c`, `eq.c` and `hooks.S` with Apple's clang for the ARM7TDMI in ARM state, links them with
+`build.py` compiles `core.c`, `eq.c`, `list.c`, `hooks.S` and `eqfast.S` with Apple's clang for the ARM7TDMI in ARM state, links them with
 `ld.lld` at `0x356f20`, right after Apple's image, and writes `build/core/rainbos-core.json`, a patch for the
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
-replaces, and each shuffle, WAV and audiobook fix the SHA-256 of the stock bytes it rewrites, so the patch holds no
+replaces, and each shuffle, WAV, audiobook and fast EQ fix the SHA-256 of the stock bytes it rewrites, so the patch holds no
 Apple bytes.
 `--stock` also checks the hook sites and the fixes against the stock binary. The
 core is about 20 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
@@ -142,6 +147,16 @@ with the core; that with EQ off the core plays every song sample for sample as s
 preset nothing clips and the level at each tone is the gain Apple's records give, lowered by the preset's software
 peak. It computes those gains from the stock binary's table and checks them against the gains ticket 0048
 measured. It runs 73 emulator runs, one per processor at a time, in about 80 s.
+
+`test_eq_speed.py` builds the core once and makes five areas from its patch: the whole core; the core without the
+fast EQ's three writes, so Apple's EQ runs; without its two fast-RAM writes, so the core falls back to SDRAM; and
+the first two without the pre-cut hook, so R & B clips. It records EQ Off, Bass Booster, Classical, R & B and a
+five-band Custom preset (Custom EQ's file put on the disk) and checks that each plays the same samples, song by song,
+with the fast EQ as with Apple's, clipped samples included, and that the fallback logs its line and plays the same.
+Then ticket 0048's audio-probe counts CPU instructions over 5 s of a 12 s tone under R & B, Bass Booster and Custom,
+which must drop by at least 1.2, 1.0 and 1.8 million a second. It takes about 3 minutes, and skips the counting
+without the probe. `research/0069-eq-speed/bitexact.py` runs Apple's EQ and the core's side by side in unicorn on
+random slots, flags, coefficients and odd frame counts, which the emulator runs never reach.
 
 `test_audiobooks.py` builds testlib's long audiobook set, 21 books of 4 to 28 hours, and books with a chapter
 track of 20 and 200 chapters, with the scripts in [`research/0052-audiobooks`](../research/0052-audiobooks/). Each
@@ -245,6 +260,71 @@ presets reach the samples through the loader: command `0x1f` through `0x11b694`,
 records follow Apple's form, Q24 with `a1` and `a2` not negated, and the core reads them from the block after the
 loader negates them. An extension that writes coefficients into the block itself bypasses the loader and the
 pre-cut, and has to cut its own gain.
+
+## The fast EQ
+
+Ticket 0069's amendment of 2026-12-06. Apple's EQ runs on the CPU, from the output worker's DSP chain, once per 128
+frames: the veneer `0x208f0` jumps through its literal at `0x208f4` to the fast-RAM entry `0x400009cc`, which scales
+the slot's 16-bit samples by 2^9 into a 32-bit work buffer (`0x4000054c`), runs each flagged stage over the left
+channel and then the right (`0x40000434`), and scales back with a clamp into the slot (`0x4000056c`). Measured with
+ticket 0048's probe, the scaling costs 28 instructions a stereo frame whenever EQ is on, even with no software
+stage, and each stage 28: 14 a sample, of which 3 only move the history between registers.
+
+The core points the literal at `0x208f4` at `core_eq_run` in `eq.c`, which makes Apple's checks, takes Apple's lock
+and runs, for each channel, one pass a flagged stage from [`eqfast.S`](eqfast.S):
+
+- the first stage reads the slot's 16-bit samples and scales them itself, the last writes the slot through Apple's
+  clamp, and the stages between work in place in the work buffer, so the scaling passes go;
+- each pass is unrolled by two frames and swaps the history registers' roles between the halves, so the history
+  never moves; an odd frame count enters at the second half with the roles swapped;
+- every multiply has a sample or the history as its Rs, which ends the ARM7TDMI's multiply a step sooner than
+  Apple's coefficients do;
+- with no software stage flagged, as in Bass Booster, Bass Reducer and both Treble presets on the 4G, it leaves the
+  slot alone, which is what Apple's scaling in and out gave back.
+
+The arithmetic is Apple's, so the output is the same sample for sample, clamped samples included.
+
+| CPU, one stereo frame at 44.1 kHz | Apple, instructions | Core | Apple, ARM7TDMI cycles | Core |
+|---|---|---|---|---|
+| EQ on, no software stage | 28 | 0 | 48 | 0 |
+| one stage | 56 | 32 | 140 | 88 |
+| two stages, R & B | 84 | 52 | 232 | 164 |
+| five stages, a full Custom | 168 | 112 | 508 | 392 |
+
+Instructions are counted in the emulator; the cycles are estimated from the ARM7TDMI's timings with zero-wait fast
+RAM (`research/0069-eq-speed/cycles.py`). Both read and write the slot, in uncached SDRAM, once a sample.
+
+**Fast RAM.** The passes are position independent. `build.py` writes them over Apple's EQ code where the boot copies
+it to fast RAM, from the image's block at `0x33bf14`: `eq_16_16`, `eq_32_16` and `eq_32_32`, 340 bytes, at
+`0x40000434` (Apple's stage and scaling passes, 424 bytes, image `0x33c348`), and `eq_16_32`, 92 bytes, at
+`0x400009cc` (Apple's entry, 224 bytes, image `0x33c8e0`); the rest of each is zeros. Each write carries the
+SHA-256 of Apple's bytes. Nothing else calls that code: the veneer was its only way in. So the fast EQ takes no fast
+RAM Apple did not already give its EQ, and leaves 216 bytes of it unused, at `0x40000588` to `0x400005dc` and
+`0x40000a28` to `0x40000aac`. The coefficients and histories stay in Apple's EQ block at `0x40000f54`; the passes use
+the first 512 bytes of Apple's 1 KiB work buffer at `0x400010d8`, one channel at a time, so `0x400012d8` to
+`0x400014d8` is unused while the fast EQ runs. Nothing is allocated, at boot or after.
+
+At boot, `core_boot` has `core_eq_fast_init` compare both fast-RAM blocks with the core's own copy of the passes. If
+either differs, the core logs `eq: fast RAM at 0x40000434 does not hold the core's filter passes; the EQ runs them
+from SDRAM` to `load.txt` and runs the same passes from its copy at `0x356f20` up, with the same output.
+
+**What fast RAM is free.** Fast RAM is 96 KiB, `0x40000000` to `0x40018000`, shared by both cores. Apple's boot
+scatter-load (`0x203b8`) copies `0x40000000` +`0xf1c` (zeroing to `0x40001520`), `0x40015350` +`0x84c` and
+`0x40016ca8` +`0x11e0` (zeroing to `0x40017e90`). The codec overlays load from `0x40001528` up; the largest, AAC,
+ends at `0x40014f9c`, MP3 at `0x4001347c`. A stack runs down from `0x40016ca4`, and the boot loader leaves its
+sysinfo at `0x4000ff18` and a tag at `0x40017f18`. Filling fast RAM with a pattern before the first instruction and
+dumping it after 8 s of MP3, AAC and WAV playback with R & B on (`research/0069-eq-speed/iram-map.sh`) leaves these
+ranges unwritten in every run, and the overlay tables agree that no codec reaches them:
+
+| Range | Bytes | Note |
+|---|---|---|
+| `0x40014f9c` to `0x40015350` | 948 | above the AAC overlay's zero fill, below the boot's second block |
+| `0x40015b9c` to `0x40015c90` | 244 | between the boot's second block and AAC's third |
+| `0x40017e90` to `0x40017f18` | 136 | after the boot's third block, below the boot loader's tag |
+
+`0x40016488` to `0x4001688c` was also never written, but it is the unused depth of the stack at `0x40016ca4`, not
+free. The fast EQ uses none of these 1,328 bytes; they are left for extensions. The budget for EQ and Crossfeed
+code and state in fast RAM was 1 KiB at most; the fast EQ spends 432 bytes, all inside Apple's own EQ code.
 
 ## The report
 

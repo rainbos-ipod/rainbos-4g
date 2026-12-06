@@ -157,3 +157,94 @@ void core_eq_precut(void)
     precut((s32 *)EQ_44K, flags);
     precut((s32 *)EQ_48K, flags);
 }
+
+/* The fast EQ (ticket 0069, amended 2026-12-06). Apple's veneer 0x208f0 called its fast-RAM EQ 0x400009cc once
+ * per 128 frames; the build points it here instead. Same checks, same lock, same filters and the same samples
+ * out, but no scaling passes, which cost 28 instructions a frame with EQ on, and filter passes from eqfast.S at
+ * about 20 instructions a frame a stage instead of 28. With no software stage, as in Bass Booster, Bass Reducer
+ * and both Treble presets on the 4G, the slot is left alone: Apple's scaling in and out gave back every sample.
+ *
+ * The passes run from fast RAM, where the build wrote them over Apple's EQ code (432 of its 648 bytes); the first
+ * half of Apple's 1 KiB work buffer holds one channel at a time. core_eq_fast_init checks at boot that fast RAM
+ * holds them; if not, they run from SDRAM. */
+
+#define EQ_LOCK (*(volatile u32 *)EQ_BLOCK)
+#define EQ_READY (*(volatile u32 *)(EQ_BLOCK + 0x04))
+#define EQ_HISTORY (EQ_BLOCK + 0xe4)
+#define EQ_WORK ((s32 *)0x400010d8)
+#define EQ_MAX_SAMPLES 256
+#define IRAM_A 0x40000434u
+#define IRAM_B 0x400009ccu
+
+extern char eqfast_a[], eqfast_a_end[], eqfast_b[], eqfast_b_end[];
+extern char eq_32_32_even[], eq_32_32_odd[], eq_32_16_even[], eq_32_16_odd[];
+extern char eq_16_32_even[], eq_16_32_odd[], eq_16_16_even[], eq_16_16_odd[];
+extern void eq_pass(const void *entry, s32 *coef, s32 *hist, void *in, void *out, u32 frames);
+
+/* By (first stage, last stage): which pass, at its even and odd entries. */
+static char *const passes[4][2] = {
+    {eq_32_32_even, eq_32_32_odd},
+    {eq_32_16_even, eq_32_16_odd},
+    {eq_16_32_even, eq_16_32_odd},
+    {eq_16_16_even, eq_16_16_odd},
+};
+/* What to add to a pass's SDRAM address for its fast-RAM copy, by block; 0 until the check passes. */
+static u32 to_iram_a, to_iram_b;
+
+static int same(u32 iram, const char *start, const char *end)
+{
+    const volatile u32 *a = (const volatile u32 *)iram;
+    const u32 *b = (const u32 *)start;
+    for (u32 i = 0; i < (u32)(end - start) / 4; i++)
+        if (a[i] != b[i])
+            return 0;
+    return 1;
+}
+
+/* At boot: 1 if fast RAM holds both blocks of passes, which the EQ then runs there; 0 if not. */
+int core_eq_fast_init(void)
+{
+    if (!same(IRAM_A, eqfast_a, eqfast_a_end) || !same(IRAM_B, eqfast_b, eqfast_b_end))
+        return 0;
+    to_iram_a = IRAM_A - (u32)eqfast_a;
+    to_iram_b = IRAM_B - (u32)eqfast_b;
+    return 1;
+}
+
+static const void *entry(u32 kind, u32 odd)
+{
+    char *p = passes[kind][odd];
+    return p + (p >= eqfast_b && p < eqfast_b_end ? to_iram_b : to_iram_a);
+}
+
+/* Apple's fast-RAM EQ's interface: (queue, flags, 16-bit interleaved stereo, samples, bits per sample). */
+void core_eq_run(const unsigned char *queue, u32 flags, short *buf, s32 samples, u32 bits)
+{
+    if (!flags || samples > EQ_MAX_SAMPLES || !(flags & 2) || bits != 16)
+        return;
+    u32 rate = *(const u32 *)(queue + 0x8c);
+    s32 *coef;
+    if (rate == 44100)
+        coef = (s32 *)EQ_44K;
+    else if (rate == 48000)
+        coef = (s32 *)EQ_48K;
+    else
+        return;
+    if (!EQ_READY)
+        return;
+    EQ_LOCK = 1;
+    const volatile u32 *flag = (const volatile u32 *)EQ_FLAGS;
+    u32 stage[EQ_STAGES], n = 0;
+    for (u32 i = 0; i < EQ_STAGES; i++)
+        if (flag[i])
+            stage[n++] = i;
+    u32 frames = samples > 0 ? (u32)samples / 2 : 0;
+    for (u32 ch = 0; n && frames && ch < 2; ch++) {
+        for (u32 k = 0; k < n; k++) {
+            u32 first = k == 0, last = k == n - 1, i = stage[k];
+            eq_pass(entry(first << 1 | last, frames & 1), coef + 5 * i, (s32 *)(EQ_HISTORY + 32 * i + 16 * ch),
+                    first ? (void *)(buf + ch) : EQ_WORK, last ? (void *)(buf + ch) : EQ_WORK, frames);
+        }
+    }
+    EQ_LOCK = 0;
+}

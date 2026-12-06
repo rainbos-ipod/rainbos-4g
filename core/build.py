@@ -3,8 +3,8 @@
 
     python3 core/build.py [--stock Firmware-4.3.1.1] [--out build/core]
 
-Compiles core.c, eq.c, list.c and hooks.S for the ARM7TDMI in ARM state with Apple's clang, links them at 0x356f20 with
-ld.lld against the symbol file sdk/apple.ld, refuses any instruction the ARM7TDMI cannot run, and writes
+Compiles core.c, eq.c, list.c, hooks.S and eqfast.S for the ARM7TDMI in ARM state with Apple's clang, links them
+at 0x356f20 with ld.lld against the symbol file sdk/apple.ld, refuses any instruction the ARM7TDMI cannot run, and writes
 `rainbos-core.json`: the linked core appended to osos, and a `bl` or `b` into it at each hook site. Each hook
 site's write carries the SHA-256 of the stock instruction it replaces, which the installer checks before writing.
 It also rewrites two shuffle bugs in place, each write carrying the SHA-256 of the stock bytes it replaces.
@@ -210,6 +210,39 @@ def audiobook_fix_bytes(site, words, syms):
 # --- end of long audiobook fixes ---
 
 
+# --- Fast EQ (ticket 0069, amended 2026-12-06) ---
+# Apple's EQ veneer 0x208f0 jumps to its fast-RAM EQ 0x400009cc through the literal at 0x208f4; the literal becomes
+# eq.c's core_eq_run. eqfast.S's two blocks of filter passes replace Apple's EQ code where the boot copies it to
+# fast RAM, from the image's block at 0x33bf14: the stage and both scaling passes, 0x40000434 to 0x400005dc, and the
+# entry, 0x400009cc to 0x40000aac, the rest of each padded with zeros. Each entry: image offset, its fast-RAM
+# address, the length replaced, the SHA-256 of the stock bytes there, and the block's symbol.
+FAST_EQ_VENEER = (0x208F4, 0x400009CC, "33b70b8d594ce014333563a2f7faa16c2631be1c6533db18902529b7fb8f5a24")
+FAST_EQ_IRAM = [
+    (0x33C348, 0x40000434, 0x1A8, "3478e90c59513f2e3560320bc1a3cdf1bce4d5abca38fbf3a492e71b8fa2a5f4", "eqfast_a"),
+    (0x33C8E0, 0x400009CC, 0xE0, "350c00c7841c19d737bf991a9f247170917ede6659058c57ee2d2fb478c7a04d", "eqfast_b"),
+]
+FAST_EQ_IRAM_OFFSETS = [site for site, *_ in FAST_EQ_IRAM]
+FAST_EQ_OFFSETS = [FAST_EQ_VENEER[0], *FAST_EQ_IRAM_OFFSETS]
+
+
+def fast_eq_writes(blob, syms, stock):
+    site, old, stock_sha256 = FAST_EQ_VENEER
+    if stock is not None and struct.unpack_from("<I", stock, site)[0] != old:
+        sys.exit(f"the stock binary does not hold the EQ veneer's {old:#x} at {site:#x}")
+    writes = [{"image": "osos", "offset": f"{site:#x}", "data": struct.pack("<I", syms["core_eq_run"]).hex(),
+               "expect_sha256": stock_sha256}]
+    for site, iram, n, stock_sha256, name in FAST_EQ_IRAM:
+        code = blob[syms[name] - BASE:syms[name + "_end"] - BASE]
+        if len(code) > n:
+            sys.exit(f"{name} is {len(code)} bytes; Apple's EQ code at {iram:#x} holds {n}")
+        if stock is not None and hashlib.sha256(stock[site:site + n]).hexdigest() != stock_sha256:
+            sys.exit(f"the stock binary does not hold Apple's EQ code at {site:#x}")
+        writes.append({"image": "osos", "offset": f"{site:#x}", "data": code.ljust(n, b"\0").hex(),
+                       "expect_sha256": stock_sha256})
+    return writes
+# --- end of fast EQ ---
+
+
 CFLAGS = [
     "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-mfloat-abi=soft", "-mno-unaligned-access",
     "-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
@@ -288,10 +321,12 @@ def main():
     run(["clang", *CFLAGS, "-c", HERE / "eq.c", "-o", out / "eq.o"])
     run(["clang", *CFLAGS, "-I", SDK, "-c", HERE / "list.c", "-o", out / "list.o"])
     run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "hooks.S", "-o", out / "hooks.o"])
+    run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "eqfast.S", "-o",
+         out / "eqfast.o"])
     elf = out / "core.elf"
     run(["ld.lld", "-T", HERE / "core.ld", "-L", SDK, "--gc-sections", "-Map", out / "core.map",
-         "-e", "hook_boot", *(f"--undefined={stub}" for _, _, stub, _ in HOOKS), "-o", elf,
-         out / "hooks.o", out / "core.o", out / "eq.o", out / "list.o"])
+         "-e", "hook_boot", *(f"--undefined={stub}" for _, _, stub, _ in HOOKS), "--undefined=core_eq_run",
+         "-o", elf, out / "hooks.o", out / "core.o", out / "eq.o", out / "eqfast.o", out / "list.o"])
     syms = symbols(elf)
     check_instructions(elf, syms)
 
@@ -336,13 +371,15 @@ def main():
         if stock is not None and hashlib.sha256(stock[site:site + len(data)]).hexdigest() != stock_sha256:
             sys.exit(f"the stock binary does not hold the code the audiobook fix at {site:#x} replaces")
         writes.append({"image": "osos", "offset": f"{site:#x}", "data": data.hex(), "expect_sha256": stock_sha256})
+    writes += fast_eq_writes(blob, syms, stock)
 
     patch = {
         "format": 1,
         "name": "RainbOS core M2",
         "description": "Safe-boot check, heap report in RainbOS\\heap.txt, the extension loader, which loads "
                        "RainbOS\\ext\\*.rbx and logs to RainbOS\\load.txt, extension strings and menu items, "
-                       "two shuffle fixes, an EQ pre-cut that stops the presets clipping, a WAV fix that plays "
+                       "two shuffle fixes, an EQ pre-cut that stops the presets clipping, a faster EQ with "
+                       "Apple's output, a WAV fix that plays "
                        "each WAV track's last 1,152 frames, and fixes for long audiobooks: version 1 mdhd, exact "
                        "seek positions, chapter times at any timescale and up to 1,024 chapters (tickets 0033, 0035, "
                        "0054, 0083, 0069, 0077 and 0071).",
