@@ -72,10 +72,10 @@ MUSIC_END_FRENCH = "d1b11b72f4da40b459aa15092a50c90089c6d51f3ea06ebe35125fa0055f
 # choose it once; then keep running through the tick that writes load.txt.
 SETTING = ("wait 12s\npress select\nwait 1s\nturn 14\nwait 300ms\npress select\nwait 1s\nturn 40\nwait 500ms\n"
            "screenshot off.png\npress select\nwait 1s\nscreenshot on.png\nwait 11s\n")
-# Settings from Repeat to the stub's item, highlighted, with Off and then On on its right. SHA-256 of the screens,
-# recorded from runs whose screenshots were checked by eye.
-SETTING_OFF_SCREEN = "4066cc52926a183b09e1de78698382d29b22aeffa6c13dbd89e282cd0fcaec7d"
-SETTING_ON_SCREEN = "55670f6ae3a775f61bd0affd2866d7705f08b23d080df9b034c62006b574e066"
+# Settings from Repeat to the stub's item, highlighted, with Off and then On on its right. SHA-256 of the screens'
+# 128 rows, recorded from runs whose screenshots were checked by eye; the rows below them hold whatever RAM did.
+SETTING_OFF_SCREEN = "264d0859a302a646293409d830deaa3bac01d989a8a09f2ff75c9e2ec8681bd1"
+SETTING_ON_SCREEN = "5e99d2af3a744583cb3a9a6fc0c871a0f5e70003585dacd24634e8391489e491"
 # The stub's file with the value On: its magic, 1 and the complement of 1.
 SETTING_FILE_ON = bytes.fromhex("52425331 01000000 feffffff")
 # The next boot of the same disk, left until its first tick, as when a try at disk mode boots the menus instead.
@@ -330,8 +330,8 @@ class CoreInEmulator(unittest.TestCase):
         self.assertIn("setting: Stub Setting after Sound Check, Off", load)
         self.assertIn("menu 0x278d: 1 of 1 item added, 16 items", load)
         self.assertIn("setting: On, saved", load)
-        self.assertEqual(screen_rows((WORK / "setting/off.png").read_bytes()), SETTING_OFF_SCREEN)
-        self.assertEqual(screen_rows((WORK / "setting/on.png").read_bytes()), SETTING_ON_SCREEN)
+        self.assertEqual(screen_rows((WORK / "setting/off.png").read_bytes(), range(128)), SETTING_OFF_SCREEN)
+        self.assertEqual(screen_rows((WORK / "setting/on.png").read_bytes(), range(128)), SETTING_ON_SCREEN)
         self.assertEqual(self.files["setting", "setting.set"], SETTING_FILE_ON)
 
     def test_extension_strings_show_with_another_language_chosen(self):
