@@ -76,6 +76,22 @@ site_dsp_out         = 0x115c1c; /* the DSP chain 0x115b68 has run the EQ and th
 site_shuffle_albums  = 0xd0b30; /* starting a shuffled play list, 0xd0abc, about to load Albums, the settings' +0x92:
                                    r3 already holds +0x93, the flag that also shuffles the songs within each
                                    album, which the shuffle 0x4b5cc then gets; r0 the settings */
+site_eq_presets_made = 0x98134; /* the library load's preset step, 0x980bc, has made Apple's EQ presets and the
+                                   unnamed one: r4 the library, whose list of preset nodes starts at + 0xbbc */
+site_artists_recount = 0xe049c; /* apple_artists_count, 0xe0498, is about to set the Artists list's row count from
+                                   its table, as Artists and Album Artists open: r0 the browse object */
+/* EQ presets, ticket 0073. A preset's name is a count of UTF-16 units and the units; its node holds the name at
+   + 0x1c. The library's + 4 is the player object, which holds the current preset's name at + 0x14. */
+apple_eq_preset_add  = 0xbaa5c;  /* (library, preset) -> the node, placed in name order, or 0: preset is 0x218
+                                    bytes, the name at + 2 and ten halfwords at + 0x204, the first five each 100
+                                    times a filter number */
+apple_eq_preset_find = 0x64504;  /* (library, name) -> the node with that name, or 0 */
+apple_eq_preset_choose = 0xc5cf0; /* (library, name, 0) applies the named preset, as choosing it in Settings > EQ
+                                    does */
+apple_list_row       = 0x1b758;  /* (list): member 0xaa, the highlighted row */
+apple_view_find      = 0x5d4e4;  /* (view, kind) -> the view's part of that kind, or 0: the list's screen view, at
+                                    list + 0x24, holds its list view as kind 0x1700 */
+apple_list_select    = 0xc60ac;  /* (list view, row) highlights the row and redraws it, asking for its text again */
 
 /* Album art, ticket 0079. Files: seek's whence is -1 from the start, 0 from the current position, 1 from the end, as
    Apple's own callers use it. Drawing: copybits takes its last four arguments on the stack. */
