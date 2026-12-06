@@ -35,7 +35,7 @@ REPO = Path(__file__).resolve().parent.parent
 FORMAT = 1
 CORE_CARD = {
     "name": "RainbOS",
-    "description": "Fixes for Apple's bugs, a safe start, and what every feature below needs.",
+    "description": "Safe start, EQ fixes, long audiobook fixes, memory fixes, and what every feature below needs.",
 }
 MENUS = ("Music", "Settings")
 
