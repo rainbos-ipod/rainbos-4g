@@ -47,18 +47,50 @@ pub fn write(opts: &ImageOptions, out: &Path) -> io::Result<Built> {
 /// to case, as on the player. The volume may be one the firmware has written to.
 pub fn read_file(disk: &[u8], path: &str) -> Result<Vec<u8>, String> {
     use std::io::Read;
-    let entry = disk.get(0x1ce..0x1de).ok_or("the disk has no master boot record")?;
-    let start = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize * 512;
-    let count = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize * 512;
-    let part = disk.get(start..start + count).ok_or("MBR entry 1 runs past the end of the disk")?;
-    let fs = fatfs::FileSystem::new(io::Cursor::new(part.to_vec()), fatfs::FsOptions::new())
-        .map_err(|e| format!("MBR entry 1 is not a FAT volume: {e}"))?;
+    let fs = volume(disk)?;
     let mut out = Vec::new();
     fs.root_dir()
         .open_file(path)
         .and_then(|mut f| f.read_to_end(&mut out))
         .map_err(|e| format!("{path}: {e}"))?;
     Ok(out)
+}
+
+fn volume(disk: &[u8]) -> Result<fatfs::FileSystem<io::Cursor<Vec<u8>>>, String> {
+    let entry = disk.get(0x1ce..0x1de).ok_or("the disk has no master boot record")?;
+    let start = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize * 512;
+    let count = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize * 512;
+    let part = disk.get(start..start + count).ok_or("MBR entry 1 runs past the end of the disk")?;
+    fatfs::FileSystem::new(io::Cursor::new(part.to_vec()), fatfs::FsOptions::new())
+        .map_err(|e| format!("MBR entry 1 is not a FAT volume: {e}"))
+}
+
+/// Copies every file and folder on a disk image's volume into `out`, creating it, as a mounted player would show
+/// them. Returns the number of files.
+pub fn export(disk: &[u8], out: &Path) -> Result<usize, String> {
+    fn walk(dir: &fatfs::Dir<'_, io::Cursor<Vec<u8>>>, out: &Path) -> Result<usize, String> {
+        use std::io::Read;
+        std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+        let mut n = 0;
+        for e in dir.iter() {
+            let e = e.map_err(|e| e.to_string())?;
+            let name = e.file_name();
+            if name == "." || name == ".." {
+                continue;
+            }
+            let path = out.join(&name);
+            if e.is_dir() {
+                n += walk(&e.to_dir(), &path)?;
+            } else {
+                let mut bytes = Vec::new();
+                e.to_file().read_to_end(&mut bytes).map_err(|e| format!("{name}: {e}"))?;
+                std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+    walk(&volume(disk)?.root_dir(), out)
 }
 
 #[cfg(test)]
@@ -88,6 +120,26 @@ mod tests {
         assert_eq!(read_file(&disk, "RainbOS/hello.txt").unwrap(), b"hello, player\n");
         assert_eq!(read_file(&disk, "rainbos/HELLO.TXT").unwrap(), b"hello, player\n");
         assert!(read_file(&disk, "RainbOS/heap.txt").unwrap_err().contains("RainbOS/heap.txt"));
+    }
+
+    #[test]
+    fn export_copies_the_whole_volume_into_a_folder() {
+        let opts = ImageOptions {
+            library: library::Options { tracks: 5, seed: 1, audio: true, ..library::Options::default() },
+            cluster_bytes: 4096,
+            volume_mib: 0,
+            files: vec![("RainbOS/hello.txt".into(), b"hello\n".to_vec())],
+        };
+        let built = build(&opts);
+        let dir = std::env::temp_dir().join(format!("testlib-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let files = export(&disk::image(&built.volume), &dir).unwrap();
+        assert_eq!(files, 5 + 2);
+        assert_eq!(std::fs::read(dir.join("iPod_Control/iTunes/iTunesDB")).unwrap(), built.database);
+        assert_eq!(std::fs::read(dir.join(built.library.tracks[4].volume_path())).unwrap(), built.library.song_audio.unwrap());
+        assert_eq!(std::fs::read(dir.join("RainbOS/hello.txt")).unwrap(), b"hello\n");
+        assert!(dir.join("iPod_Control/Device").is_dir());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The picture in an MP3's ID3v2.3 APIC frame, decoded, as (width, height, grey pixels).

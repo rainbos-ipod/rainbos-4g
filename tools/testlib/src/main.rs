@@ -6,6 +6,7 @@ const USAGE: &str = "\
 usage: testlib --tracks <n> --out <disk.img> [options]
        testlib m4b --hours <h> --rate <hz> --channels <1|2> [--mdhd-v1] --out <file.m4b>
        testlib cat <disk.img> <volume path>
+       testlib export <disk.img> <folder>
 
 Builds a raw iPod 4G disk image: MBR, an empty firmware partition, and a FAT32 volume with an iTunesDB of <n>
 synthetic tracks. Prints what the firmware should show. Output depends only on the options.
@@ -26,7 +27,8 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
   --add <path>=<file>   also put <file> on the volume at <path>, such as RainbOS/hello.txt
 
 The m4b form writes one audiobook file on its own, for checking with a decoder. The cat form prints a file from
-a disk image's volume, such as one the firmware wrote to in the emulator; names match without regard to case.";
+a disk image's volume, such as one the firmware wrote to in the emulator; names match without regard to case.
+The export form copies every file on the volume into a folder, as a mounted player would show them.";
 
 fn num(s: &str) -> Result<u64, String> {
     let r = match s.strip_prefix("0x") {
@@ -41,6 +43,7 @@ fn run() -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("m4b") => return m4b(&args[1..]),
         Some("cat") => return cat(&args[1..]),
+        Some("export") => return export(&args[1..]),
         _ => {}
     }
     let mut opts = ImageOptions {
@@ -112,6 +115,14 @@ fn cat(args: &[String]) -> Result<(), String> {
     let disk = std::fs::read(img).map_err(|e| format!("{img}: {e}"))?;
     let bytes = testlib::read_file(&disk, path)?;
     std::io::stdout().write_all(&bytes).map_err(|e| e.to_string())
+}
+
+fn export(args: &[String]) -> Result<(), String> {
+    let [img, out] = args else { return Err("export takes a disk image and a folder".into()) };
+    let disk = std::fs::read(img).map_err(|e| format!("{img}: {e}"))?;
+    let n = testlib::export(&disk, std::path::Path::new(out))?;
+    println!("exported {n} files to {out}");
+    Ok(())
 }
 
 fn m4b(args: &[String]) -> Result<(), String> {

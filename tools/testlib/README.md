@@ -19,11 +19,13 @@ target/release/testlib --tracks 10 --tone 100 --left-only --out left100.img
 target/release/testlib m4b --hours 28 --rate 44100 --channels 2 --out B28H44S.m4b
 target/release/testlib --tracks 100 --add RainbOS/hello.txt=hello.txt --out core.img
 target/release/testlib cat after.img RainbOS/heap.txt
+target/release/testlib export covers.img volume/
 ```
 
 `--add` puts any file on the volume at a path, creating its folders. `cat` prints a file from a disk image's
 volume, matching names without regard to case, such as a file the firmware wrote in the emulator; it reads the
-volume with the `fatfs` crate. The core's end-to-end test uses both.
+volume with the `fatfs` crate. The core's end-to-end test uses both. `export` copies the whole volume into a
+folder, as a mounted player shows it, so tools that read a player's volume can read an image's.
 
 It prints a manifest of what the firmware should show: songs, artists, albums, genres, composers, and each
 audiobook's sample count and `mdhd` version. `--help` lists every option.
