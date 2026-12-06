@@ -208,6 +208,43 @@ fn main() {
                 }
                 p.sys.remove_breakpoint(a);
             }
+            "trace" => {
+                // trace:<addr>:<n>: run until either core reaches addr, then log that core's pc, r0 to r3 and lr
+                // for each of its next n instructions.
+                // trace:<addr>:<n>:<skip> skips the first skip times it reaches addr.
+                let v: Vec<&str> = arg.split(':').collect();
+                let (a, n) = (num(v[0]) as u32, num(v[1]));
+                let mut skip = v.get(2).map_or(0, |s| num(s));
+                p.sys.add_breakpoint(a);
+                let core = loop {
+                    match p.sys.run_to_cycle(u64::MAX) {
+                        Err(Stop::Breakpoint { .. }) => {
+                            if let Some(&c) = [Core::Cpu, Core::Cop].iter().find(|&&c| p.sys.is_at(c, p.sys.pc(c), a)) {
+                                if skip == 0 {
+                                    break c;
+                                }
+                                skip -= 1;
+                            }
+                        }
+                        Err(Stop::Watchpoint { .. }) | Ok(()) => {}
+                        Err(s) => panic!("stopped: {}", s.describe()),
+                    }
+                };
+                p.sys.remove_breakpoint(a);
+                let mut last = u32::MAX;
+                let (mut k, mut guard) = (0, 0u64);
+                while k < n && guard < n * 10_000 {
+                    guard += 1;
+                    let pc = p.sys.pc(core);
+                    if pc != last {
+                        let r = p.regs(core);
+                        println!("t {pc:08x} r0={:08x} r1={:08x} r2={:08x} r3={:08x} lr={:08x}", r[0], r[1], r[2], r[3], r[14]);
+                        last = pc;
+                        k += 1;
+                    }
+                    let _ = p.sys.step();
+                }
+            }
             "regs" => {
                 let v: Vec<&str> = arg.split(':').collect();
                 p.mem.push((v[0].trim_start_matches('r').parse().unwrap(), num(v[1]) as u32, num(v[2]) as u32));

@@ -61,6 +61,9 @@ SONGS = ("wait 10s\npress select\nwait 1s\npress select\nwait 1s\nturn 4\n" + "t
          + "press select\nwait 1s\n" + "turn 5\nwait 100ms\n" * 21
          + "press select\nwait 2s\nscreenshot a.png\nwait 3s\nscreenshot b.png\n")
 LONGEST = 14
+# Resumed a minute before the end, stock stops these books early, the minute's last 13 to 35 s, and does not start
+# the 26 h and 28 h 44.1 kHz stereo books at all (ticket 0071, amended): reads that reach the end of the file.
+LAST_BLOCK = (1, 5, 6, 11, 14, 15, 17, 19, 20)
 # The chapter books: image, chapters, the chapter track's timescale and the database bookmark in ms. The book takes
 # index 16 of the list.
 CHAPTER_BOOKS = [("chap20", 20, 1000, 7_100_000), ("chap20t", 20, 44100, 7_100_000),
@@ -188,13 +191,16 @@ class AudiobooksInEmulator(unittest.TestCase):
         bm20 = WORK / "bm20.img"
         clone(books, bm20)
         run(sys.executable, RESEARCH / "bookmark.py", bm20, 20)
+        bm1 = WORK / "bm1.img"
+        clone(books, bm1)
+        run(sys.executable, RESEARCH / "bookmark.py", bm1, 1)
 
         # Books of 4 h, 22.05 kHz mono with a chapter track, in place of the 4 h version 1 book: 20 chapters of
         # 12 min at timescale 1000 and 44,100, resumed at 1:58:20 and in the last chapter, at 3:48:20, and 200
         # chapters of 72 s, resumed at the start of chapter 126, 2:30:00, and in chapter 199, 3:58:20.
         base4h = WORK / "base4h.m4b"
         run(TESTLIB, "m4b", "--hours", 4, "--rate", 22050, "--channels", 1, "--out", base4h)
-        disks = {"books": books, "bm20": bm20}
+        disks = {"books": books, "bm20": bm20, "bm1": bm1}
         for name, chapters, timescale, bookmark in CHAPTER_BOOKS:
             m4b, img = WORK / f"{name}.m4b", WORK / f"{name}.img"
             run(sys.executable, RESEARCH / "chapters.py", base4h, m4b, chapters, timescale)
@@ -210,6 +216,11 @@ class AudiobooksInEmulator(unittest.TestCase):
         for i in range(len(BOOKS)):
             jobs[f"core-start-{i}"] = ("core", "books", open_book(i) + "press select\nwait 3s\nscreenshot a.png\n")
             jobs[f"core-bm20-{i}"] = ("core", "bm20", open_book(i) + "press select\nwait 3s\nscreenshot a.png\n")
+        end = "press select\nwait 3s\nscreenshot a.png\nwait 49s\nscreenshot b.png\n"
+        for i in LAST_BLOCK:
+            jobs[f"core-bm1-{i}"] = ("core", "bm1", open_book(i) + end)
+        for i in (11, 17):
+            jobs[f"stock-bm1-{i}"] = ("stock", "bm1", open_book(i) + end)
         for fw in firmware:
             for i in (10, LONGEST):
                 jobs[f"{fw}-scrub-{i}"] = (fw, "bm20", open_book(i) + "press select\n" + SCRUB)
@@ -283,6 +294,21 @@ class AudiobooksInEmulator(unittest.TestCase):
             self.assertIsNotNone(elapsed, name)
             self.assertIn(elapsed - bookmark, range(0, 4), name)
             self.assertAlmostEqual(elapsed - remaining, length_ms // 1000, delta=1, msg=name)
+
+    def test_a_book_resumed_a_minute_before_its_end_starts_and_plays_to_its_end(self):
+        # 3 s after Select the book has played up to 3 s from its bookmark, and 52 s after it is still playing,
+        # 49 s on. Stock does not start the 26 h book, and stops the 4 h book about 47 s in.
+        for i in LAST_BLOCK:
+            name, length_ms = BOOKS[i]
+            t = self.times[f"core-bm1-{i}"]
+            bookmark = (length_ms - 60_000) // 1000
+            self.assertIsNotNone(t["a"][0], name)
+            self.assertIn(t["a"][0] - bookmark, range(0, 4), name)
+            self.assertIsNotNone(t["b"][0], name)
+            self.assertIn(t["b"][0] - t["a"][0], range(48, 51), name)
+        self.assertEqual(self.times["stock-bm1-11"]["a"], (None, None))
+        self.assertIsNotNone(self.times["stock-bm1-17"]["a"][0])
+        self.assertEqual(self.times["stock-bm1-17"]["b"], (None, None))
 
     def test_a_scrub_near_the_end_of_the_longest_book_plays_on_from_where_it_was_let_go(self):
         for i in (10, LONGEST):

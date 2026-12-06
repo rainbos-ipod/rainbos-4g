@@ -8,7 +8,7 @@ SAVE=<file> writes the disk after the run.
 import os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROBE = os.path.join(HERE, "probe", "target", "release", "probe0052")
-FW = os.path.expanduser("~/ipod-research/4g-mono/stock/Firmware-4.3.1.1")
+FW = os.environ.get("FW", os.path.expanduser("~/ipod-research/4g-mono/stock/Firmware-4.3.1.1"))
 
 def nav(i):
     d = ["wait:10000", "press:select", "wait:1000", "press:select", "wait:1000", "turn:4"]

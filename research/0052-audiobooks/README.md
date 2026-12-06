@@ -44,9 +44,12 @@ version 1 `mdhd`. In the chapter images, the chapter book takes index 16 and the
 
 `probe.py` steps are the probe tool's: `wait:<ms>`, `press:<button>`, `down:<button>`, `up:<button>`,
 `turn:<clicks>`, `shot:<file.png>`, `peek:<addr>:<words>`, `scan:<lo>:<hi>`, `break:<addr>`, `watch:<addr>`,
-`rwatch:<addr>`, `regs:r<n>:<off>:<words>`, `max:<n>`, `until:<addr>`. With `EARLY=1` they run before the book is
-selected, which is how the open and resume paths were traced. Breakpoint addresses are as executed: image offsets
-for the main image, `0x400xxxxx` for code the AAC player copies into fast RAM.
+`rwatch:<addr>`, `regs:r<n>:<off>:<words>`, `max:<n>`, `until:<addr>`, and `trace:<addr>:<n>[:<skip>]`, which logs
+the pc, r0 to r3 and lr of the core that reaches `addr` (after skipping it `skip` times) for its next `n` instructions.
+With `EARLY=1` they run before the book is selected, which is how the open and resume paths were traced.
+`FW=<file>` boots another firmware file, such as a firmware area built with the core, in place of stock.
+Breakpoint addresses are as executed: image offsets for the main image, `0x400xxxxx` for code the AAC player
+copies into fast RAM.
 
 Examples from the note:
 

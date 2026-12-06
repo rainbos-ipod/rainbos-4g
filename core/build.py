@@ -187,6 +187,14 @@ AUDIOBOOK_FIXES = [
     (0x0DC840, "89525807f18e6ce3b765855bd21b48cda7d2ce88fb85e370c09dc1c23ef96686", [
         ("addr", "ab_player_chapters"),  # was 0x103c99c8
     ]),
+    # The last partial 32 KiB block of a file: the cached file read 0x57adc copies any request that reaches the
+    # end of the file from the cache, whether the cache holds it or not. With nothing cached there, after a seek
+    # into that block, it reads through a null pointer and returns -7, so the book does not start; while the cache
+    # is still filling it copies unfilled memory, the decoder fails on 17 frames in a row and the book stops early
+    # (ticket 0071, amended). ab_cache_read reads such a request from the disk unless the cache is filled to the end.
+    (0x057B98, "5d4b0cced049f6769de16dd9af2662768b49e28c4a93da5dc335bda54f90044f", [
+        ("b", "ab_cache_read"),  # was ldr r2, [r7, #0x1c]
+    ]),
 ]
 
 
