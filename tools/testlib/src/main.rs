@@ -9,6 +9,9 @@ usage: testlib --tracks <n> --out <disk.img> [options]
        testlib export <disk.img> <folder>
        testlib jpeg --side <n> [--height <n>] [--sampling 420|444|grey] [--quality <q>] [--restart <n>]
                     [--noise <n>] [--progressive | --separate-scans] --out <file.jpg>
+       testlib png --side <n> [--height <n>] [--colour grey|rgb|palette|grey-alpha|rgba] [--depth 8|16]
+                   [--filter none|sub|up|average|paeth|cycle] [--deflate stored|fixed|dynamic] [--interlace]
+                   [--noise <n>] --out <file.png>
 
 Builds a raw iPod 4G disk image: MBR, an empty firmware partition, and a FAT32 volume with an iTunesDB of <n>
 synthetic tracks. Prints what the firmware should show. Output depends only on the options.
@@ -40,7 +43,10 @@ a disk image's volume, such as one the firmware wrote to in the emulator; names 
 The export form copies every file on the volume into a folder, as a mounted player would show them.
 The jpeg form writes a generated picture as a JPEG: <side> wide and <height> high (default <side>), YCbCr at
 4:2:0 by default, quality 80, baseline, with a restart marker every <n> MCUs if asked, and grain of up to <n>
-levels either way in each pixel, which makes the file about as large as a photograph's.";
+levels either way in each pixel, which makes the file about as large as a photograph's.
+The png form writes the same picture as a PNG: RGB at 8 bits by default, or grey, a 256-colour palette, grey with
+alpha or RGBA, at 8 or 16 bits; each row with the five filters in turn unless one is named; dynamic-Huffman
+deflate unless stored or fixed is named; Adam7-interlaced if asked.";
 
 fn num(s: &str) -> Result<u64, String> {
     let r = match s.strip_prefix("0x") {
@@ -57,6 +63,7 @@ fn run() -> Result<(), String> {
         Some("cat") => return cat(&args[1..]),
         Some("export") => return export(&args[1..]),
         Some("jpeg") => return jpeg(&args[1..]),
+        Some("png") => return png(&args[1..]),
         _ => {}
     }
     let mut opts = ImageOptions {
@@ -173,6 +180,67 @@ fn jpeg(args: &[String]) -> Result<(), String> {
     let bytes = encode(&picture(o.width, o.height, noise), &o);
     std::fs::write(&out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("{} x {} JPEG, {} bytes: {}", o.width, o.height, bytes.len(), out.display());
+    Ok(())
+}
+
+fn png(args: &[String]) -> Result<(), String> {
+    use testlib::png_cover::{encode, Colour, Deflate, Filter, Options};
+    let mut o = Options::default();
+    let (mut side, mut height, mut out) = (None, None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--side" => side = Some(num(&val()?)? as usize),
+            "--height" => height = Some(num(&val()?)? as usize),
+            "--colour" => {
+                o.colour = match val()?.as_str() {
+                    "grey" => Colour::Grey,
+                    "rgb" => Colour::Rgb,
+                    "palette" => Colour::Palette,
+                    "grey-alpha" => Colour::GreyAlpha,
+                    "rgba" => Colour::Rgba,
+                    v => return Err(format!("--colour takes grey, rgb, palette, grey-alpha or rgba, not {v}")),
+                }
+            }
+            "--depth" => o.depth = num(&val()?)? as u8,
+            "--filter" => {
+                o.filter = match val()?.as_str() {
+                    "none" => Filter::None,
+                    "sub" => Filter::Sub,
+                    "up" => Filter::Up,
+                    "average" => Filter::Average,
+                    "paeth" => Filter::Paeth,
+                    "cycle" => Filter::Cycle,
+                    v => return Err(format!("--filter takes none, sub, up, average, paeth or cycle, not {v}")),
+                }
+            }
+            "--deflate" => {
+                o.deflate = match val()?.as_str() {
+                    "stored" => Deflate::Stored,
+                    "fixed" => Deflate::Fixed,
+                    "dynamic" => Deflate::Dynamic,
+                    v => return Err(format!("--deflate takes stored, fixed or dynamic, not {v}")),
+                }
+            }
+            "--interlace" => o.interlace = true,
+            "--noise" => o.noise = num(&val()?)? as u32,
+            "--out" => out = Some(PathBuf::from(val()?)),
+            _ => return Err(format!("unknown option {a}")),
+        }
+    }
+    o.width = side.ok_or("--side is required")?;
+    o.height = height.unwrap_or(o.width);
+    if o.width == 0 || o.height == 0 || o.width > 65535 || o.height > 65535 {
+        return Err("sides run from 1 to 65535".into());
+    }
+    if !(o.depth == 8 || (o.depth == 16 && o.colour != Colour::Palette)) {
+        return Err("--depth is 8, or 16 for a colour type other than palette".into());
+    }
+    let out = out.ok_or("--out is required")?;
+    let bytes = encode(&o);
+    std::fs::write(&out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("{} x {} PNG, {} bytes: {}", o.width, o.height, bytes.len(), out.display());
     Ok(())
 }
 

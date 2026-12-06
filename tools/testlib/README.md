@@ -21,6 +21,7 @@ target/release/testlib --tracks 100 --add RainbOS/hello.txt=hello.txt --out core
 target/release/testlib cat after.img RainbOS/heap.txt
 target/release/testlib export covers.img volume/
 target/release/testlib jpeg --side 1400 --noise 16 --restart 8 --out c1400.jpg
+target/release/testlib png --side 300 --colour rgba --depth 16 --deflate fixed --out c300.png
 target/release/testlib --tracks 100 --audio --late-cover c1400.jpg --late-cover-m4a c1400.jpg --out late.img
 ```
 
@@ -103,6 +104,15 @@ of up to n levels to each pixel from a fixed seed, which makes the file as large
 cover with `--noise 48` is 40 KB and a 1,400-pixel one with `--noise 16` 453 KB, close to ticket 0050's 42 KB and
 460 KB. The image crate's decoder reads every kind back to the picture, in the crate's tests, except one scan a
 component, which it gets wrong and macOS's decoder reads.
+
+`png` writes the same picture as a PNG, in `src/png_cover.rs`: RGB at 8 bits by default, or `--colour grey`,
+`palette` (256 colours, 3 bits of red, 3 of green, 2 of blue), `grey-alpha` or `rgba`, at `--depth 8` or `16`. Alpha
+is a pattern, and the low byte of a 16-bit sample another, so a reader that mixes them up shows it. Each row takes
+the five filters in turn from none, or `--filter none|sub|up|average|paeth` for all of them. The image data is
+dynamic-Huffman deflate by default, or `--deflate stored` or `fixed`, through `miniz_oxide` at level 6, whose
+header declares a 32 KiB window as zlib's does (256 bytes for stored blocks, which need none), and is split across two IDAT chunks after a `tEXt` chunk. `--interlace` writes
+Adam7. `--noise` is `jpeg`'s grain: a 300-pixel RGB cover with `--noise 48` is 194 KB. The `png` crate reads every
+kind back to the samples it was made from, in the crate's tests.
 
 `--audiobooks` adds 21 long `.m4b` files of silent AAC-LC, built bit by bit: 4, 12, 14, 26 and 28 hours, each at
 44.1 and 22.05 kHz, mono and stereo, plus a 4-hour stereo file with a version 1 `mdhd`. The media timescale is the

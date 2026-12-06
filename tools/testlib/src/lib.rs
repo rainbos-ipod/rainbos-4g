@@ -10,6 +10,7 @@ pub mod jpeg;
 pub mod library;
 pub mod mp3;
 pub mod mp4;
+pub mod png_cover;
 pub mod rng;
 pub mod wav;
 

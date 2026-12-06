@@ -8,6 +8,8 @@ publish = false
 # A second FAT implementation, to read back what fat32.rs and the firmware write.
 [dependencies]
 fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
+# Deflate for the PNG covers, the version png already locks.
+miniz_oxide = "0.8"
 
 [profile.test]
 opt-level = 3
