@@ -75,5 +75,9 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.
 - [`tools/regress.py`](tools/regress.py): the full regression. It runs every suite in `core/` and `extensions/`,
   six at a time, with each suite's output in `build/regress/`; `-j` sets how many at once.
+- [`tools/release.py`](tools/release.py): builds the core and every extension into `build/release/`, the folder
+  the installer reads: `release.json`, the core's patch, and each extension's `.rbx` beside its `extension.json`.
+  Each `extension.json` carries what the installer's screen shows: `display_name`, `description`, `where`, and
+  optionally `menu_item`, `developer` (hello) and `conflicts`; the tool's docstring describes them.
 - [`tools/armv4t-spike/`](tools/armv4t-spike/) — an unproven ARMv4T compile-and-link spike. Read its README
   before trusting it. It shows how to assemble and link at an absolute address; it does not show code that runs.
