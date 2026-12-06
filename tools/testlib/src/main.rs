@@ -17,6 +17,7 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
   --tone <hz>           give every song a 1-second WAV sine of <hz> instead, 16-bit stereo 44.1 kHz at
                         half of full scale
   --left-only           with --tone, put the sine in the left channel only and leave the right silent
+  --covers              with --audio, embed a generated front cover in the songs of every other album
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
   --cluster-bytes <n>   FAT32 cluster size (default 4096)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
@@ -43,7 +44,7 @@ fn run() -> Result<(), String> {
         _ => {}
     }
     let mut opts = ImageOptions {
-        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false },
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false },
         cluster_bytes: 4096,
         volume_mib: 0,
         files: Vec::new(),
@@ -65,6 +66,7 @@ fn run() -> Result<(), String> {
                 opts.library.tone_hz = Some(hz);
             }
             "--left-only" => opts.library.tone_left_only = true,
+            "--covers" => opts.library.covers = true,
             "--audiobooks" => opts.library.audiobooks = true,
             "--cluster-bytes" => opts.cluster_bytes = num(&val()?)? as u32,
             "--volume-mib" => opts.volume_mib = num(&val()?)?,
@@ -81,6 +83,9 @@ fn run() -> Result<(), String> {
         }
     }
     opts.library.tracks = tracks.ok_or("--tracks is required")?;
+    if opts.library.covers && (!opts.library.audio || opts.library.tone_hz.is_some()) {
+        return Err("--covers needs --audio, and MP3s rather than --tone".into());
+    }
     if opts.library.tone_left_only && opts.library.tone_hz.is_none() {
         return Err("--left-only needs --tone".into());
     }

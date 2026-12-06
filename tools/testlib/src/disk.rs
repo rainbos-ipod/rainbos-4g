@@ -25,6 +25,7 @@ pub fn build_volume(lib: &Library, db: &[u8], extra: &[(String, Vec<u8>)], clust
     }
     for t in &lib.tracks {
         let content = match (&t.media, &lib.song_audio) {
+            (Media::Song, Some(_)) if t.cover.is_some() => Content::Bytes(&lib.cover_files[t.cover.unwrap()]),
             (Media::Song, Some(audio)) => Content::Bytes(audio),
             (Media::Song, None) => continue,
             (Media::Book(book), _) => Content::Book(*book),
@@ -100,7 +101,7 @@ mod tests {
 
     #[test]
     fn the_volume_reads_back_through_the_partition_table() {
-        let lib = library::build(&Options { tracks: 30, seed: 7, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false });
+        let lib = library::build(&Options { tracks: 30, seed: 7, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false });
         let db = crate::itunesdb::build(&lib);
         let vol = build_volume(&lib, &db, &[], 4096, 0);
         let disk = image(&vol);

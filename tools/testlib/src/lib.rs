@@ -2,6 +2,7 @@
 //! emulator and on the player through a card reader. Everything is generated; no Apple bytes go in or come out.
 
 pub mod aac;
+pub mod cover;
 pub mod disk;
 pub mod fat32;
 pub mod itunesdb;
@@ -67,7 +68,7 @@ mod tests {
     #[test]
     fn the_same_options_build_the_same_volume() {
         let opts = ImageOptions {
-            library: library::Options { tracks: 200, seed: 3, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false },
+            library: library::Options { tracks: 200, seed: 3, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false },
             cluster_bytes: 4096,
             volume_mib: 0,
             files: Vec::new(),
@@ -78,7 +79,7 @@ mod tests {
     #[test]
     fn an_added_file_reads_back_out_of_the_disk_by_its_volume_path() {
         let opts = ImageOptions {
-            library: library::Options { tracks: 5, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false },
+            library: library::Options { tracks: 5, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false },
             cluster_bytes: 4096,
             volume_mib: 0,
             files: vec![("RainbOS/hello.txt".into(), b"hello, player\n".to_vec())],
@@ -87,5 +88,63 @@ mod tests {
         assert_eq!(read_file(&disk, "RainbOS/hello.txt").unwrap(), b"hello, player\n");
         assert_eq!(read_file(&disk, "rainbos/HELLO.TXT").unwrap(), b"hello, player\n");
         assert!(read_file(&disk, "RainbOS/heap.txt").unwrap_err().contains("RainbOS/heap.txt"));
+    }
+
+    /// The picture in an MP3's ID3v2.3 APIC frame, decoded, as (width, height, grey pixels).
+    fn front_cover(mp3: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+        if &mp3[..3] != b"ID3" {
+            return None;
+        }
+        let size = mp3[6..10].iter().fold(0usize, |n, &b| n << 7 | b as usize);
+        let frame = &mp3[10..10 + size];
+        assert_eq!(&frame[..4], b"APIC");
+        let len = u32::from_be_bytes(frame[4..8].try_into().unwrap()) as usize;
+        let body = &frame[10..10 + len];
+        let mime_end = 1 + body[1..].iter().position(|&b| b == 0).unwrap();
+        assert_eq!(&body[1..mime_end], b"image/png");
+        assert_eq!(body[mime_end + 1], 3, "a front cover");
+        let desc_end = mime_end + 2 + body[mime_end + 2..].iter().position(|&b| b == 0).unwrap();
+        let mut reader = png::Decoder::new(io::Cursor::new(&body[desc_end + 1..])).read_info().unwrap();
+        let mut px = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut px).unwrap();
+        assert_eq!(info.color_type, png::ColorType::Grayscale);
+        Some((info.width, info.height, px))
+    }
+
+    #[test]
+    fn with_covers_every_other_album_carries_its_own_front_cover_and_the_rest_none() {
+        let opts = ImageOptions {
+            library: library::Options { tracks: 60, seed: 1, audio: true, covers: true, ..library::Options::default() },
+            cluster_bytes: 4096,
+            volume_mib: 0,
+            files: Vec::new(),
+        };
+        let built = build(&opts);
+        let disk = disk::image(&built.volume);
+        let mut albums: Vec<(String, Vec<u8>)> = Vec::new();
+        for t in &built.library.tracks {
+            let file = read_file(&disk, &t.volume_path()).unwrap();
+            assert_eq!(file.len(), t.size as usize, "the database's size for {}", t.volume_path());
+            assert!(file.ends_with(built.library.song_audio.as_ref().unwrap()), "the audio follows the tag");
+            match albums.iter().find(|(a, _)| *a == t.album) {
+                Some((_, first)) => assert_eq!(&file, first, "every song of {} carries the same file", t.album),
+                None => albums.push((t.album.clone(), file)),
+            }
+        }
+        assert!(albums.len() >= 4);
+        let mut pictures = Vec::new();
+        for (i, (album, file)) in albums.iter().enumerate() {
+            match front_cover(file) {
+                Some((w, h, px)) => {
+                    assert_eq!(i % 2, 0, "{album} has a cover");
+                    assert_eq!((w, h), (64, 64));
+                    assert!(px.iter().any(|&p| p < 64) && px.iter().any(|&p| p > 192), "{album}'s cover has black and white");
+                    assert!(!pictures.contains(&px), "{album}'s cover is its own");
+                    pictures.push(px);
+                }
+                None => assert_eq!(i % 2, 1, "{album} has no cover"),
+            }
+        }
+        assert_eq!(build(&opts).volume, built.volume);
     }
 }

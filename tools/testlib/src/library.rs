@@ -4,6 +4,7 @@
 //! (kind 22) is present on two albums in three and absent on the rest, so Album Artists can test its fallback, and
 //! every seventh album is a compilation under "Various Artists".
 
+use crate::cover;
 use crate::mp3;
 use crate::mp4::{self, Book};
 use crate::wav;
@@ -58,6 +59,9 @@ pub struct Track {
     pub media: Media,
     /// A song whose file is a PCM WAV rather than an MP3.
     pub wav: bool,
+    /// The index in [`Library::cover_files`] of the file the song gets instead of `song_audio`, when its album
+    /// has a cover.
+    pub cover: Option<usize>,
 }
 
 impl Track {
@@ -80,6 +84,7 @@ pub struct Playlist {
     pub track_ids: Vec<u32>,
 }
 
+#[derive(Default)]
 pub struct Options {
     pub tracks: usize,
     pub seed: u64,
@@ -91,6 +96,9 @@ pub struct Options {
     pub tone_hz: Option<u32>,
     /// With `tone_hz`, put the sine in the left channel only and leave the right silent.
     pub tone_left_only: bool,
+    /// Give every other album's songs, the first, third and so on, an embedded front cover from
+    /// [`cover::mp3`]; needs `audio` and no `tone_hz`.
+    pub covers: bool,
 }
 
 pub struct Library {
@@ -102,6 +110,8 @@ pub struct Library {
     pub song_audio: Option<Vec<u8>>,
     pub tone_hz: Option<u32>,
     pub tone_left_only: bool,
+    /// With `covers`, one file per album with a cover: its tag, then `song_audio`.
+    pub cover_files: Vec<Vec<u8>>,
 }
 
 pub struct Counts {
@@ -176,6 +186,7 @@ pub fn build(opts: &Options) -> Library {
     album_names.insert(BOOK_ALBUM.to_string());
     let mut tracks = Vec::with_capacity(n);
     let mut album_index = 0usize;
+    let mut cover_files = Vec::new();
     while tracks.len() < n {
         let size = (rng.range(8, 14) as usize).min(n - tracks.len());
         let compilation = album_index % 7 == 6;
@@ -191,6 +202,13 @@ pub fn build(opts: &Options) -> Library {
         } else {
             Some(artist.clone())
         };
+        let cover = match &song_audio {
+            Some((bytes, _)) if opts.covers && !wav && album_index % 2 == 0 => {
+                cover_files.push(cover::mp3(album_index, bytes));
+                Some(cover_files.len() - 1)
+            }
+            _ => None,
+        };
         for t in 0..size {
             let index = tracks.len();
             let track_artist = if compilation {
@@ -202,6 +220,7 @@ pub fn build(opts: &Options) -> Library {
                 artist.clone()
             };
             let (length_ms, size_bytes) = match &song_audio {
+                Some((_, ms)) if cover.is_some() => (*ms, cover_files[cover.unwrap()].len() as u32),
                 Some((bytes, ms)) => (*ms, bytes.len() as u32),
                 None => {
                     let ms = rng.range(120_000, 420_000) as u32;
@@ -231,6 +250,7 @@ pub fn build(opts: &Options) -> Library {
                 file_name: format!("T{index:06}.{ext}"),
                 media: Media::Song,
                 wav,
+                cover,
             });
         }
         album_index += 1;
@@ -263,6 +283,7 @@ pub fn build(opts: &Options) -> Library {
                 file_name: book.file_name(),
                 media: Media::Book(*book),
                 wav: false,
+                cover: None,
             });
         }
     }
@@ -288,6 +309,7 @@ pub fn build(opts: &Options) -> Library {
         song_audio: song_audio.map(|(bytes, _)| bytes),
         tone_hz: opts.tone_hz,
         tone_left_only: opts.tone_left_only,
+        cover_files,
     }
 }
 
@@ -332,6 +354,9 @@ impl Library {
                 (None, None) => "none".to_string(),
             },
         );
+        if !self.cover_files.is_empty() {
+            s += &format!("albums with covers: {}\n", self.cover_files.len());
+        }
         for t in &self.tracks {
             if let Media::Book(b) = &t.media {
                 s += &format!(
