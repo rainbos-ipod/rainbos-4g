@@ -175,3 +175,6 @@ apple_add_all        = 0x48878;  /* (manager, browse list, order, filter, target
                                     list keeps, as for an album or artist, at the end */
 apple_count_all      = 0x4de7c;  /* (manager, browse list, 1, &count, 0, 0): how many songs apple_add_all adds */
 apple_play_order     = 0x79418;  /* (manager) -> the order the browse list is walked in */
+apple_remove         = 0x515e0;  /* (entry) -> 0, or -0x32 for an entry not in a list: sends 'dpli', unlinks the entry
+                                    from its parent and its track, takes it off the counts, drops the list's order
+                                    caches and frees it; a group's children first */
