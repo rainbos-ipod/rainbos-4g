@@ -146,6 +146,10 @@ site_text_drawn      = 0x5bac0; /* a text view has drawn its text: r4 the view *
    instruction before. */
 site_event           = 0x7cdf0; /* a task's event loop has received an event, the event at sp + 24 and its
                                    handler table in r4, before it dispatches; cmp r4, #0 */
+/* A normal USB connection, ticket 0117. Once a computer has set the player's configuration, 0xd3c34 stops the
+   music and calls 0xbb7fc in the interface task, which unmounts the data volume for disk mode and retries every
+   millisecond while any file on it is open; only then does the player answer as a disk. */
+site_disk_mode_unmount = 0xbb804; /* 0xbb7fc has the data volume in r0 and is about to unmount it; mov r4, r0 */
 
 /* Gapless playback, ticket 0077, on the findings of ticket 0049 (docs/research/gapless-between-tracks.md). The
    engine runs on the COP; its object holds the output queue at + 0x2e80 and, from + 0x1000, the command byte at
