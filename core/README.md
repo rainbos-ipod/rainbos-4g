@@ -81,6 +81,15 @@ extensions. The core does eleven things.
   1,024 chapters instead of 127: the parser's, the track's and the player's chapter tables (`0x1451e030 + 0x20`,
   `0x14514ee0`, `0x103c99c8`) become three tables of 1,025 starts in the core's RAM, 12 KiB, and their caps rise
   to 1,024.
+- **Now Playing list fix.** Apple keeps five order caches of 4 bytes a track for the playing list, and on a list
+  of songs two are copies of a third ([ticket 0056](../../rainbow-ipod-installer/docs/research/now-playing-list-memory.md)).
+  `NOW_PLAYING_FIXES` in `build.py` branches over the first instruction of three of Apple's list functions to
+  [`now_playing.c`](now_playing.c): `np_position` answers `0x7205c`, entry to position, by scanning the order's
+  track array instead of building its sorted pairs; `np_find_id` answers `0x65394`, ID to entry, from the play
+  order's track array and then the list's tree instead of building two more arrays; and `np_build_order` wraps
+  `0x3a768` and, on a shuffled list, frees list order once the shuffle order is built. Both lookups first try the
+  four positions they answered last. Shuffle Songs costs 53.4 bytes a track instead of 73.2, so it plays 28,000
+  tracks where stock stalls on the first song (ticket 0095).
 
 ## Build and test
 
@@ -92,13 +101,14 @@ python3 core/test_e2e.py
 python3 core/test_eq.py
 python3 core/test_eq_speed.py
 python3 core/test_audiobooks.py
+python3 core/test_now_playing_list.py
 ```
 
-`build.py` compiles `core.c`, `eq.c`, `list.c`, `hooks.S` and `eqfast.S` with Apple's clang for the ARM7TDMI in ARM state, links them with
+`build.py` compiles `core.c`, `eq.c`, `list.c`, `now_playing.c`, `hooks.S` and `eqfast.S` with Apple's clang for the ARM7TDMI in ARM state, links them with
 `ld.lld` at `0x356f20`, right after Apple's image, and writes `build/core/rainbos-core.json`, a patch for the
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
-replaces, and each shuffle, WAV, audiobook and fast EQ fix the SHA-256 of the stock bytes it rewrites, so the patch holds no
+replaces, and each shuffle, WAV, audiobook, Now Playing list and fast EQ fix the SHA-256 of the stock bytes it rewrites, so the patch holds no
 Apple bytes.
 `--stock` also checks the hook sites and the fixes against the stock binary. The
 core is about 20 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
@@ -169,6 +179,14 @@ the next chapter at timescale 1000 and 44,100; that Next steps past chapter 127 
 that switching from one book to another and back resumes each where it stopped; that a book resumes from Play
 Counts after a restart and after other tracks; and that short books and songs show the same screens as on stock. It
 runs about 90 emulator runs, one per processor at a time, in about four minutes.
+
+`test_now_playing_list.py` makes two areas from the core's patch, with and without `NOW_PLAYING_FIXES`, and on
+libraries of one-second songs plays Shuffle Songs and Songs on 1,000 and 5,000 tracks, Shuffle set to Albums and
+Repeat All on 1,000, and Up Next's Play Next and Play Last on 5,000. It checks that the fix saves 20 bytes a track in
+Shuffle Songs and 16 in order, reads Now Playing's "n of N" off the screen as Previous and Next step through the
+songs, and checks that the runs that play in a fixed order show the same screens with the fix as without. It runs 14
+emulator runs at once in under 2 minutes. With `RAINBOW_BIG=1` it also plays Shuffle Songs on 28,000 tracks, which
+stalls on the first song without the fix.
 
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
 that matters. The results are in the installer repository's

@@ -178,3 +178,11 @@ apple_play_order     = 0x79418;  /* (manager) -> the order the browse list is wa
 apple_remove         = 0x515e0;  /* (entry) -> 0, or -0x32 for an entry not in a list: sends 'dpli', unlinks the entry
                                     from its parent and its track, takes it off the counts, drops the list's order
                                     caches and frees it; a group's children first */
+
+/* A list's order caches, ticket 0095. See docs/research/now-playing-list-memory.md. A list caches its tracks in
+   order o at + 0x264 + 4 * o, each array a count at + 0xc and the entries from + 0x10. */
+apple_list_build_order = 0x3a768; /* (list, order) -> 0 once + 0x264[order] holds the tracks in that order */
+apple_list_resolve_order = 0x9afbc; /* (list, &order, &reverse): turns 0x27, the play order, into the list's order,
+                                    2 when it is shuffled (+ 0xe4 bit 0), and sets reverse */
+apple_list_valid     = 0xaa4f4;  /* (list) -> nonzero for a live list */
+apple_list_free_cache = 0x53a4c; /* (array): frees an order cache array */

@@ -3,11 +3,12 @@
 
     python3 core/build.py [--stock Firmware-4.3.1.1] [--out build/core]
 
-Compiles core.c, eq.c, list.c, hooks.S and eqfast.S for the ARM7TDMI in ARM state with Apple's clang, links them
+Compiles core.c, eq.c, list.c, now_playing.c, hooks.S and eqfast.S for the ARM7TDMI in ARM state with Apple's clang, links them
 at 0x356f20 with ld.lld against the symbol file sdk/apple.ld, refuses any instruction the ARM7TDMI cannot run, and writes
 `rainbos-core.json`: the linked core appended to osos, and a `bl` or `b` into it at each hook site. Each hook
 site's write carries the SHA-256 of the stock instruction it replaces, which the installer checks before writing.
-It also rewrites two shuffle bugs in place, each write carrying the SHA-256 of the stock bytes it replaces.
+It also rewrites two shuffle bugs in place and branches over three of Apple's list functions to trim the Now
+Playing list's order caches, each write carrying the SHA-256 of the stock bytes it replaces.
 With --stock, the build also checks those instructions against the stock binary itself.
 """
 
@@ -210,6 +211,27 @@ def audiobook_fix_bytes(site, words, syms):
 # --- end of long audiobook fixes ---
 
 
+# --- Now Playing list fix (ticket 0095) ---
+# Apple keeps five order caches of 4 bytes a track for the playing list, and on a list of songs two are copies of a
+# third (docs/research/now-playing-list-memory.md in the installer repository, ticket 0056). A branch over the first
+# instruction of three of Apple's list functions goes to now_playing.c, so the copies are not built: Shuffle Songs
+# costs 53.4 bytes a track instead of 73.2 in the emulator. Each entry as in AUDIOBOOK_FIXES.
+NOW_PLAYING_FIXES = [
+    (0x07205C, "a71b7f89ad007ee11e8d553af7f3ab40b60d3cb7914bbfcb70c3359fdc194574", [
+        ("b", "np_position"),     # was push {r0, r1, r2, r4, r5, r6, r7, lr}: entry to position
+    ]),
+    (0x065394, "d3a0a7b5188b655d3bd73651fd8fe1d86f95e180d026bf920cbeedd86bc3b342", [
+        ("b", "np_find_id"),      # was push {r3, r4, r5, lr}: ID to entry
+    ]),
+    (0x03A768, "e506f1b7eb5c3563131ed686a9d777e4e9c799db0c7793becade44d0afd6048c", [
+        ("b", "np_build_order"),  # was push {r4, r5, r6, r7, r8, lr}, which np_build_order_stock runs
+    ]),
+]
+NOW_PLAYING_ROUTINES = ["np_position", "np_find_id", "np_build_order"]
+NOW_PLAYING_DISPLACED = ("np_build_order_stock", 0xE92D41F0)
+# --- end of Now Playing list fix ---
+
+
 # --- Fast EQ (ticket 0069, amended 2026-12-06) ---
 # Apple's EQ veneer 0x208f0 jumps to its fast-RAM EQ 0x400009cc through the literal at 0x208f4; the literal becomes
 # eq.c's core_eq_run. eqfast.S's two blocks of filter passes replace Apple's EQ code where the boot copies it to
@@ -320,13 +342,16 @@ def main():
     run(["clang", *CFLAGS, "-I", SDK, "-c", HERE / "core.c", "-o", out / "core.o"])
     run(["clang", *CFLAGS, "-c", HERE / "eq.c", "-o", out / "eq.o"])
     run(["clang", *CFLAGS, "-I", SDK, "-c", HERE / "list.c", "-o", out / "list.o"])
+    run(["clang", *CFLAGS, "-c", HERE / "now_playing.c", "-o", out / "now_playing.o"])
     run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "hooks.S", "-o", out / "hooks.o"])
     run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "eqfast.S", "-o",
          out / "eqfast.o"])
     elf = out / "core.elf"
     run(["ld.lld", "-T", HERE / "core.ld", "-L", SDK, "--gc-sections", "-Map", out / "core.map",
          "-e", "hook_boot", *(f"--undefined={stub}" for _, _, stub, _ in HOOKS), "--undefined=core_eq_run",
-         "-o", elf, out / "hooks.o", out / "core.o", out / "eq.o", out / "eqfast.o", out / "list.o"])
+         *(f"--undefined={name}" for name in NOW_PLAYING_ROUTINES),
+         "-o", elf, out / "hooks.o", out / "core.o", out / "eq.o", out / "eqfast.o", out / "list.o",
+         out / "now_playing.o"])
     syms = symbols(elf)
     check_instructions(elf, syms)
 
@@ -371,6 +396,15 @@ def main():
         if stock is not None and hashlib.sha256(stock[site:site + len(data)]).hexdigest() != stock_sha256:
             sys.exit(f"the stock binary does not hold the code the audiobook fix at {site:#x} replaces")
         writes.append({"image": "osos", "offset": f"{site:#x}", "data": data.hex(), "expect_sha256": stock_sha256})
+    name, expected = NOW_PLAYING_DISPLACED
+    (displaced,) = struct.unpack_from("<I", blob, syms[name] - BASE)
+    if displaced != expected:
+        sys.exit(f"{name} runs {displaced:#010x} in place of the {expected:#010x} it replaces")
+    for site, stock_sha256, words in NOW_PLAYING_FIXES:
+        data = audiobook_fix_bytes(site, words, syms)
+        if stock is not None and hashlib.sha256(stock[site:site + len(data)]).hexdigest() != stock_sha256:
+            sys.exit(f"the stock binary does not hold the code the Now Playing list fix at {site:#x} replaces")
+        writes.append({"image": "osos", "offset": f"{site:#x}", "data": data.hex(), "expect_sha256": stock_sha256})
     writes += fast_eq_writes(blob, syms, stock)
 
     patch = {
@@ -381,8 +415,9 @@ def main():
                        "two shuffle fixes, an EQ pre-cut that stops the presets clipping, a faster EQ with "
                        "Apple's output, a WAV fix that plays "
                        "each WAV track's last 1,152 frames, and fixes for long audiobooks: version 1 mdhd, exact "
-                       "seek positions, chapter times at any timescale and up to 1,024 chapters (tickets 0033, 0035, "
-                       "0054, 0083, 0069, 0077 and 0071).",
+                       "seek positions, chapter times at any timescale and up to 1,024 chapters, and a Now Playing "
+                       "list that costs 20 bytes a track less (tickets 0033, 0035, 0054, 0083, 0069, 0077, 0071 and "
+                       "0095).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,
     }

@@ -287,3 +287,14 @@ ab_chapters:                        @ 0x131f20's: the count, then the starts fro
 ab_player_chapters:                 @ the player's: its track, the count, then the starts from the first, 0
     .space  4 * (AB_CHAPTERS + 3)
 @ --- end of long audiobook fixes ---
+
+@ --- Now Playing list fix (ticket 0095) ---
+@ Apple's 0x3a768, which builds a list's order cache, from its second instruction on: build.py's NOW_PLAYING_FIXES
+@ branch from its first, the push here, to now_playing.c's np_build_order, which calls this.
+    .section .text.hooks, "ax"
+    .global np_build_order_stock
+np_build_order_stock:
+    push    {r4, r5, r6, r7, r8, lr}
+    ldr     pc, =0x3a76c
+    .ltorg
+@ --- end of Now Playing list fix ---
