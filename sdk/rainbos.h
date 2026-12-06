@@ -1,11 +1,11 @@
-/* The RainbOS 4G extension interface, API 1.4. An extension includes this header, binds Apple's functions through
+/* The RainbOS 4G extension interface, API 1.5. An extension includes this header, binds Apple's functions through
  * the symbol file apple.ld, and is packed by core/build_ext.py into a container the core loads at boot. */
 
 #ifndef RAINBOS_H
 #define RAINBOS_H
 
 #define RAINBOS_API_MAJOR 1
-#define RAINBOS_API_MINOR 4
+#define RAINBOS_API_MINOR 5
 
 typedef unsigned int rainbos_u32;
 
@@ -107,6 +107,14 @@ struct rainbos_api {
     void *(*alloc)(rainbos_u32 bytes);
     /* API 1.4. Gives back a block from alloc; 0 does nothing. */
     void (*free)(void *block);
+    /* API 1.5. Makes Apple's resource lookup answer `data` for the resource `type` and `id`, such as 'View' 0x3302,
+     * where it answers `stock`. Read `stock` with apple_resource, which answers with what an extension that loaded
+     * earlier replaced it with, if one did, and check the bytes the change relies on first; give 0 to add a resource
+     * under an ID nothing answers. The core refuses, logs and returns -1 when the lookup does not answer `stock`
+     * now or its table of 32 is full; otherwise it returns 0. The core keeps the pointer, so data must not change or
+     * go away. Call it from rainbos_init: Apple reads most resources when boot builds its screens, after the
+     * extensions load. */
+    int (*replace_resource)(rainbos_u32 type, int id, const void *stock, const void *data);
 };
 
 /* The core calls this once, after loading the extension and before installing its hooks. */

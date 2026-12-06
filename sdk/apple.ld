@@ -186,3 +186,13 @@ apple_list_resolve_order = 0x9afbc; /* (list, &order, &reverse): turns 0x27, the
                                     2 when it is shuffled (+ 0xe4 bit 0), and sets reverse */
 apple_list_valid     = 0xaa4f4;  /* (list) -> nonzero for a live list */
 apple_list_free_cache = 0x53a4c; /* (array): frees an order cache array */
+
+/* Long names, ticket 0102. A scrolling text view, class 0x3180, keeps its step interval at + 0xe0, its start pause at
+   + 0xe4, its step at + 0xe8, its offset (0 or less) at + 0xec, its text's width at + 0xf0, that plus the gap at
+   + 0xf4 and the gap at + 0xf8, and at + 0x124 a byte that asks for a pause before the next step. Both functions
+   hold its frame from 0x9868c at sp + 4, {top, left, bottom, right}. */
+site_marquee_stepped = 0xc4370; /* 0xc42e8 has stepped the text and set the pause byte, and put the offset back to 0
+                                   if the text and gap have gone past: r4 the view, r5 the offset after the step and
+                                   before that; mov r0, r4 */
+site_marquee_pause   = 0xd2ad4; /* 0xd2a78 times a pause with the offset not 0, as r0 * 3 / 10: r0 the start pause,
+                                   r4 the view; add r0, r0, r0, lsl #1 */

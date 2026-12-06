@@ -23,6 +23,7 @@ import sys
 import unittest
 
 from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB
+from build_ext import api_version
 from test_e2e import AREA_BYTES, HERE, run, samples
 
 WORK = REPO / "build/ext-memory"
@@ -103,8 +104,9 @@ class ExtensionMemoryInEmulator(unittest.TestCase):
         self.assertIn("end of script", self.log)
         load = self.load()
         self.assertNotIn("refuse ", load)
+        major, minor = api_version()
         for name in MVP:
-            self.assertRegex(load, rf"(?im)^load {name}\.rbx: API 1\.4, ")
+            self.assertRegex(load, rf"(?im)^load {name}\.rbx: API {major}\.{minor}, ")
 
     def test_the_report_is_format_3_and_gives_the_core_s_image_and_bss(self):
         report = self.report()

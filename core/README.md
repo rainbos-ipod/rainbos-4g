@@ -457,13 +457,14 @@ which rules out a split between data and instruction caches but not that. After 
 cache as Apple's flush at `0x6696c` does and then discards it, as Rockbox's `commit_discard_idcache` does, with
 interrupts off (`core_sync_code`). The emulator does not model the cache, so only the player can show this works.
 
-**The API, 1.4.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
+**The API, 1.5.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
 `register_function`, which gives a C function a global ID from `0x1000` up; `patch_word`, which replaces a
 word in Apple's image only if it holds what the caller expects; new in 1.1, `register_string` and
 `add_menu_item`; new in 1.2, `register_value` and `add_setting`, which are described under
 [Strings and menu items](#strings-and-menu-items); new in 1.3, `open_list`, `redraw_row` and `close_list`,
 described under [Lists](#lists); and new in 1.4, `alloc` and `free`, which take and give back heap that the report
-counts against the extension, as [The report](#the-report) shows. `alloc` tells which extension called it by its
+counts against the extension, as [The report](#the-report) shows; and new in 1.5, `replace_resource`, described
+under [Resources](#resources). `alloc` tells which extension called it by its
 return address, which lies in that extension's image; a block carries its owner in an 8-byte tag before it, so
 `free` needs no caller. Album Art borrows its PNG window this way and Album Artists its tables. A menu item whose action word is the tagged ID,
 `RAINBOS_TAG_ID(id)`, calls the function: the lookup hook builds a function object for it on each lookup with
@@ -504,6 +505,23 @@ the answer, `0x755d8`, so it sees every lookup in every chain, with Apple's answ
   from `rainbos_init`, which runs before boot builds the menus; a menu added to after that is not rebuilt.
 
 Extensions no longer hook `0x755d8`: the core holds it, so `apple.ld` no longer names it as a site.
+
+### Resources
+
+`replace_resource(type, id, stock, data)` makes the same lookup answer `data` for a resource, such as `'View'`
+`0x3302`, Albums' list, where Apple's chain answers `stock`. The extension reads `stock` with `apple_resource`,
+checks the bytes its change relies on, builds its own copy and passes both; with `stock` 0 it adds a resource under
+an ID nothing answers. The core checks at the call that the lookup answers `stock` now, and refuses and logs
+`refuse resource 0x56696577 0x3302: the lookup answers <word>, not <word>` when it does not. An extension that
+loads later reads the earlier one's copy as `stock`, so its change applies on top: at each lookup the core goes
+through the replacements in the order they were made and swaps in each one's `data` where the answer so far is its
+`stock`. A resource is a pointer and nothing more: the lookup gives no size, and Apple reads a `View`'s records by
+their size words. Up to 32, published as the strings are.
+
+Apple reads most `View` resources once, when boot builds every screen, which is after the parse driver where
+extensions load (in rainbow-emu boot's first `View` lookup comes 6.7 M steps after it), so a replacement
+made in `rainbos_init` is in place for them. [Long Names](../extensions/long-names/) gives seven music lists a
+highlighted-row template this way.
 
 ### Lists
 
@@ -565,16 +583,16 @@ jump home from a nested list.
 only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; see [Earlier boots](#where-it-runs).
 
 ```text
-RainbOS 4G loader, API 1.4
+RainbOS 4G loader, API 1.5
 refuse BIG.RBX: damaged: its header gives sizes the loader does not accept
 refuse CUT.RBX: damaged: the file is shorter than its header says, 488 bytes
-load HELLO.RBX: API 1.4, 1 hook, 428 bytes at 0x11f2bbf8
+load HELLO.RBX: API 1.5, 1 hook, 428 bytes at 0x11f2bbf8
 hello: the About screen's version reads RainbOS
 hello: Music ends with Hello
 hook about_version at 0x766c4
 refuse HELLO2.RBX: duplicate: hello is loaded from HELLO.RBX
-refuse API2.RBX: api: built for API 2.4, the core has 1.4
-refuse NEWER.RBX: api: built for API 1.5, the core has 1.4
+refuse API2.RBX: api: built for API 2.5, the core has 1.5
+refuse NEWER.RBX: api: built for API 1.6, the core has 1.5
 refuse OTHER.RBX: taken: about_version at 0x766c4 is taken by HELLO.RBX
 refuse CORESITE.RBX: taken: resource_exit at 0x755d8 is taken by the core
 menu 0x25ee: 1 of 1 item added, 9 items

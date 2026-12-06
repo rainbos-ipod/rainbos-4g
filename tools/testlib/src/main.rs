@@ -31,6 +31,8 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
                         whose MP3s embed <file>, a JPEG or PNG, as the front cover; repeatable
   --late-cover-m4a <file>
                         the same with MP4 songs holding <file> in covr, which hold no audio and do not play
+  --long-names          give the first artist, the first album and its first two songs names too wide for a
+                        row, each starting with Aardvark so that it sorts first
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
   --cluster-bytes <n>   FAT32 cluster size (default 4096)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
@@ -67,7 +69,7 @@ fn run() -> Result<(), String> {
         _ => {}
     }
     let mut opts = ImageOptions {
-        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new() },
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false },
         cluster_bytes: 4096,
         volume_mib: 0,
         files: Vec::new(),
@@ -92,6 +94,7 @@ fn run() -> Result<(), String> {
             "--seconds" => opts.library.seconds = num(&val()?)? as u32,
             "--covers" => opts.library.covers = true,
             "--late-album" => opts.library.late_album = true,
+            "--long-names" => opts.library.long_names = true,
             "--late-cover" | "--late-cover-m4a" => {
                 let file = val()?;
                 let picture = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;

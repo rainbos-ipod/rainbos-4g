@@ -88,6 +88,11 @@ songs and at the end of the Rainbow Test playlist. Every other track, name and f
 so an image with it holds the same library plus one album synced since: what a tool that read the library before
 the sync, such as the installer's album art converter, has not seen. The album-art extension's test uses it.
 
+`--long-names` renames the first artist "Aardvark and the Unreasonably Long Band Name", the first album "Aardvark
+Anthology of Unreasonably Long Album Names", and that album's first two songs "Aardvark Overture in the Key of
+Several Long Winding Roads" and "Aardvark Reprise Which Also Goes On Far Too Long to Fit". Each is too wide for a
+row and sorts first. Everything else is as it is without the option. The long-names extension's test uses it.
+
 `--late-cover <file>` adds another two-song album by "Rainbow Test Late" each time it is given, "Late Cover 1",
 "Late Cover 2" and so on, whose MP3s embed the picture file, JPEG or PNG, as the front cover in an ID3v2.3 `APIC`
 frame typed by its first bytes. `--late-cover-m4a <file>` does the same with MP4 songs that hold the picture in

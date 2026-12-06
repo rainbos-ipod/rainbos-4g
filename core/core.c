@@ -137,6 +137,7 @@ _Static_assert(LIST_FIRST_ID == FIRST_EXT_ID + MAX_FUNCTIONS, "list IDs follow t
 #define MAX_MENU_ITEMS 24
 /* Settings, whose items show a value. */
 #define SETTINGS_MENU 0x278d
+#define MAX_RESOURCES 32
 
 /* The container core/build_ext.py writes. */
 #define RBX_MAGIC 0x31584252u
@@ -224,6 +225,13 @@ static struct {
     u32 words[1 + MAX_MENU_ITEMS * ITEM_WORDS];
 } edited_menus[MAX_EDITED_MENUS];
 static u32 menus_ready;
+/* Resources extensions replaced or added, published the same way as the strings: what the lookup answered for the
+ * type and ID when the extension asked, Apple's resource, an earlier extension's copy or 0 for an ID nothing
+ * answered, and what the core answers instead. */
+static struct {
+    u32 type, id, stock, data;
+} resources[MAX_RESOURCES];
+static u32 n_resources;
 /* Every extension loaded: its file, its ID, where its block is and what the block holds. */
 static struct {
     char file[NAME_BYTES];
@@ -789,13 +797,42 @@ static int api_add_setting(unsigned after, u32 action, unsigned label, unsigned 
     return value ? add_item(SETTINGS_MENU, after, action, label, value) : -1;
 }
 
+/* The ID as the lookup takes it in r6: the resource files keep IDs in 16 bits and callers sign-extend them. */
+static int api_replace_resource(u32 type, int id, const void *stock, const void *data)
+{
+    u32 n = n_resources, now = apple_resource(type, id);
+    if (n < MAX_RESOURCES && now == (u32)stock && data) {
+        resources[n].type = type;
+        resources[n].id = (u32)id;
+        resources[n].stock = (u32)stock;
+        resources[n].data = (u32)data;
+        __asm__ volatile("" ::: "memory");
+        n_resources = n + 1;
+        return 0;
+    }
+    put("refuse resource ");
+    put_hex(type);
+    put(" ");
+    put_hex((u32)id);
+    if (n == MAX_RESOURCES || !data) {
+        put(n == MAX_RESOURCES ? ": the core's table is full" : ": no data");
+    } else {
+        put(": the lookup answers ");
+        put_hex(now);
+        put(", not ");
+        put_hex((u32)stock);
+    }
+    end_log();
+    return -1;
+}
+
 static void *api_alloc(u32 bytes);
 static void counted_free(void *block);
 
 static const struct rainbos_api api = {
     RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
     api_register_string, api_add_menu_item, api_register_value, api_add_setting,
-    list_open, list_redraw, list_close, api_alloc, counted_free,
+    list_open, list_redraw, list_close, api_alloc, counted_free, api_replace_resource,
 };
 
 /* Formats v at p, for log lines written outside the boot task, which must not share `line`. */
@@ -965,12 +1002,21 @@ static u32 value_text(u32 n)
 }
 
 /* Called from hook_resource at the exit of Apple's resource lookup, 0x75584, before it returns *result: 0 if
- * nothing in the chain answered. Answers the strings extensions registered, and swaps in edited menus. Apple looks
- * resources up from early in boot, before the parse driver, and from several tasks; a menu is built with
- * interrupts off, so two tasks can't build one slot at once. */
+ * nothing in the chain answered. Answers the resources extensions replaced or added and the strings they
+ * registered, and swaps in edited menus. Apple looks resources up from early in boot, before the parse driver, and
+ * from several tasks; a menu is built with interrupts off, so two tasks can't build one slot at once. */
 void core_resource(u32 type, u32 id, u32 *result)
 {
     init();
+    /* In the order they were made, so a replacement of another extension's copy applies after it. */
+    u32 replaced = 0;
+    for (u32 n = 0, count = *(volatile u32 *)&n_resources; n < count; n++)
+        if (resources[n].id == id && resources[n].type == type && resources[n].stock == *result) {
+            *result = resources[n].data;
+            replaced = 1;
+        }
+    if (replaced)
+        return;
     if (type == TYPE_STR) {
         u32 n = id - FIRST_STRING_ID;
         if (!*result && n < *(volatile u32 *)&n_strings)

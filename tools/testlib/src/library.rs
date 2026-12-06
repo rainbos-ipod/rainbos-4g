@@ -38,6 +38,13 @@ const SYLLABLES: [&str; 36] = [
     "lum", "mor", "nes", "or", "pa", "quin", "ros", "sel", "tam", "ul", "ven", "wyn", "xo", "yar", "zel", "lé",
     "mü", "ño", "ça",
 ];
+/// With `long_names`: the first artist, the first album, and the first album's first two songs.
+pub const LONG_NAMES: [&str; 4] = [
+    "Aardvark and the Unreasonably Long Band Name",
+    "Aardvark Anthology of Unreasonably Long Album Names",
+    "Aardvark Overture in the Key of Several Long Winding Roads",
+    "Aardvark Reprise Which Also Goes On Far Too Long to Fit",
+];
 const GENRES: [&str; 12] = [
     "Rock", "Jazz", "Classical", "Electronic", "Folk", "Hip Hop", "Soul", "Country", "Blues", "Ambient", "Pop",
     "Reggae",
@@ -124,6 +131,9 @@ pub struct Options {
     /// number, after the others, each song embedding the picture. Their songs open the Rainbow Test playlist, in
     /// order, so a test reaches them first.
     pub late_covers: Vec<LateCover>,
+    /// Give the first artist, the first album and its first two songs the long names in [`LONG_NAMES`], too wide
+    /// for a row, leaving everything else as it is without it. Each starts with "Aardvark", so it sorts first.
+    pub long_names: bool,
 }
 
 pub struct Library {
@@ -196,6 +206,10 @@ pub fn build(opts: &Options) -> Library {
             })
         })
         .collect();
+    let mut artists = artists;
+    if opts.long_names {
+        artists[0] = LONG_NAMES[0].to_string();
+    }
 
     let song_ms = opts.seconds.max(1) * 1000;
     let song_audio = match opts.tone_hz {
@@ -217,7 +231,10 @@ pub fn build(opts: &Options) -> Library {
         let size = (rng.range(8, 14) as usize).min(n - tracks.len());
         let compilation = album_index % 7 == 6;
         let artist = &artists[album_index % n_artists];
-        let album = unique(&mut rng, &mut album_names, |r| format!("{} {}", word(r), word(r)));
+        let mut album = unique(&mut rng, &mut album_names, |r| format!("{} {}", word(r), word(r)));
+        if opts.long_names && album_index == 0 {
+            album = LONG_NAMES[1].to_string();
+        }
         let genre = GENRES[rng.below(GENRES.len() as u64) as usize];
         let year = 1960 + rng.below(66) as u32;
         let composer = (album_index % 2 == 0).then(|| format!("{} {}", word(&mut rng), word(&mut rng)));
@@ -256,7 +273,11 @@ pub fn build(opts: &Options) -> Library {
             tracks.push(Track {
                 id: 100 + index as u32,
                 dbid: rng.next(),
-                title: if rng.below(2) == 0 { word(&mut rng) } else { format!("{} {}", word(&mut rng), word(&mut rng)) },
+                title: {
+                    let title =
+                        if rng.below(2) == 0 { word(&mut rng) } else { format!("{} {}", word(&mut rng), word(&mut rng)) };
+                    if opts.long_names && album_index == 0 && t < 2 { LONG_NAMES[2 + t].to_string() } else { title }
+                },
                 sort_artist: without_the(&track_artist),
                 artist: track_artist,
                 album: album.clone(),

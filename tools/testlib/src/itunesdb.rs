@@ -244,7 +244,7 @@ mod tests {
     /// Walk the database the way the importer does: by each element's own header and total lengths.
     #[test]
     fn every_element_length_adds_up_and_every_track_is_visible() {
-        let lib = library::build(&Options { tracks: 100, seed: 1, audio: false, audiobooks: true, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new() });
+        let lib = library::build(&Options { tracks: 100, seed: 1, audio: false, audiobooks: true, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false });
         let db = build(&lib);
         assert_eq!(u32_at(&db, 8) as usize, db.len());
         assert_eq!(u32_at(&db, 0x14), 2);
