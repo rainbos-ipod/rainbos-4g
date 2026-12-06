@@ -1,7 +1,8 @@
 //! Ticket 0048's emulator probe. Two jobs:
 //!
-//! audio-probe mkimg --kind mp3|m4a|wav --audio <file> --ms <length> [--tracks <n>] --out <disk.img>
-//!     A testlib library whose every song is <file>, so a decoder has real content to decode.
+//! audio-probe mkimg --kind mp3|m4a|wav --audio <file> --ms <length> [--tracks <n>] [--add <path>=<file>]... --out <disk.img>
+//!     A testlib library whose every song is <file>, so a decoder has real content to decode. --add also puts a
+//!     file on the volume, such as an extension at RainbOS/ext/<name>.rbx.
 //!
 //! audio-probe run --firmware <file> --disk <img> --out <dir> --do <step> ...
 //!     Drives the player. Steps: wait:<ms>, press:<button>, turn:<clicks>, shot:<name>, peek:<addr>:<words>,
@@ -30,6 +31,7 @@ fn num(s: &str) -> u64 {
 
 fn mkimg(args: &[String]) {
     let (mut kind, mut audio, mut ms, mut tracks, mut out) = (None, None, None, 10usize, None);
+    let mut extra: Vec<(String, Vec<u8>)> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().expect("option needs a value").clone();
@@ -39,6 +41,11 @@ fn mkimg(args: &[String]) {
             "--ms" => ms = Some(num(&val()) as u32),
             "--tracks" => tracks = num(&val()) as usize,
             "--out" => out = Some(val()),
+            "--add" => {
+                let v = val();
+                let (path, file) = v.split_once('=').expect("--add takes <path>=<file>");
+                extra.push((path.to_string(), std::fs::read(file).unwrap()));
+            }
             _ => panic!("unknown option {a}"),
         }
     }
@@ -73,7 +80,7 @@ fn mkimg(args: &[String]) {
         i = at + 4;
     }
     assert_eq!(n, tracks);
-    let volume = disk::build_volume(&lib, &db, &[], 4096, 0);
+    let volume = disk::build_volume(&lib, &db, &extra, 4096, 0);
     disk::write_image(std::path::Path::new(&out.expect("--out")), &volume).unwrap();
     println!("{tracks} songs of {kind}, {ms} ms each");
 }

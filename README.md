@@ -55,6 +55,8 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 - [`extensions/`](extensions/): the project's extensions. `hello` shows "RainbOS" as the version on the About
   screen and ends Music with a Hello item. `album-artists` adds Album Artists to the Music menu, which lists the library by the album artist tag,
   with its own end-to-end test. `hold-menu` makes holding Menu return to the main menu, with its own end-to-end test.
+  `crossfeed` mixes some of each channel into the other for headphones, switched in Settings, with its own
+  end-to-end test.
   `album-mix` adds Album Mix to Settings, which with Shuffle set to Albums plays each album together with its songs
   shuffled, with its own end-to-end test.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
