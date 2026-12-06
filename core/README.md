@@ -11,9 +11,11 @@ adds extension strings and menu items, and
 [ticket 0046](../../rainbow-ipod-installer/issues/features/0046-how-a-setting-shows-and-changes-its-value.md)
 Settings items that show a value.
 [Ticket 0083](../../rainbow-ipod-installer/issues/features/0083-album-shuffle-in-the-emulator.md) fixes two
-shuffle bugs, and
+shuffle bugs,
 [ticket 0069](../../rainbow-ipod-installer/issues/features/0069-eq-fix-in-the-emulator.md) stops Apple's EQ
-presets clipping. The core does eight things.
+presets clipping, and
+[ticket 0077](../../rainbow-ipod-installer/issues/features/0077-gapless-playback-in-the-emulator.md) makes WAV tracks
+play to their end. The core does nine things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -51,6 +53,12 @@ presets clipping. The core does eight things.
   preset that boosts clips loud music at its boost: R & B adds +7.4 dB near 100 Hz. As Apple's EQ loader fills
   the EQ block, [`eq.c`](eq.c) lowers the preset's software stages by their peak gain. See [The EQ
   pre-cut](#the-eq-pre-cut).
+- **WAV fix.** Apple's WAV decoder (`0x4f05c`) computes the bytes left as the data's end minus the position plus one
+  slot, so it stops a slot early and every WAV track loses its last 1,152 frames, 26 ms. `WAV_FIXES` in `build.py`
+  turns the add at `0x4f09c` into `mov r0, r0`, so the decoder reads the remainder into its last slot and zero-fills
+  the rest of it, as it does for any short slot. Found by
+  [ticket 0049](../../rainbow-ipod-installer/docs/research/gapless-between-tracks.md); `test_eq.py` checks that
+  each song plays stock's frames and then the 1,152 stock loses.
 
 ## Build and test
 
@@ -66,8 +74,8 @@ python3 core/test_eq.py
 `ld.lld` at `0x356f20`, right after Apple's image, and writes `build/core/rainbos-core.json`, a patch for the
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
-replaces, and each shuffle fix the SHA-256 of the stock bytes it rewrites, so the patch holds no Apple bytes.
-`--stock` also checks the hook sites and the shuffle fixes against the stock binary. The
+replaces, and each shuffle and WAV fix the SHA-256 of the stock bytes it rewrites, so the patch holds no Apple bytes.
+`--stock` also checks the hook sites and the fixes against the stock binary. The
 core is about 16 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
 `0x367800` on a player that still has Apple's layout.
 

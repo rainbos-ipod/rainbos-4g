@@ -98,6 +98,20 @@ def shuffle_fix_bytes(site, words):
 # --- end of shuffle fixes ---
 
 
+# --- WAV fix (ticket 0077) ---
+# Apple's WAV decoder 0x4f05c computes the bytes left as the data's end minus the position plus one slot (r5, 4,608
+# bytes), so it stops a slot early and every WAV track loses its last 1,152 frames. The add becomes `mov r0, r0`:
+# the bytes left are the end minus the position, and the decoder reads the remainder into its last slot and
+# zero-fills the rest, as it already does for a short slot. Found by ticket 0049 (docs/research/
+# gapless-between-tracks.md in the installer repository); each entry as in SHUFFLE_FIXES.
+WAV_FIXES = [
+    (0x4F09C, "5889f68424af12f42bc1285bcd6fc3725fcbb0380bd06adaac76133ab6a55b5f", [
+        0xE1A00000,          # mov r0, r0, was add r0, r0, r5
+    ]),
+]
+# --- end of WAV fix ---
+
+
 CFLAGS = [
     "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-mfloat-abi=soft", "-mno-unaligned-access",
     "-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
@@ -213,10 +227,10 @@ def main():
             "data": struct.pack("<I", branch(site, syms[stub], how == "bl")).hex(),
             "expect_sha256": hashlib.sha256(old).hexdigest(),
         })
-    for site, stock_sha256, words in SHUFFLE_FIXES:
+    for site, stock_sha256, words in SHUFFLE_FIXES + WAV_FIXES:
         data = shuffle_fix_bytes(site, words)
         if stock is not None and hashlib.sha256(stock[site:site + len(data)]).hexdigest() != stock_sha256:
-            sys.exit(f"the stock binary does not hold the shuffle code the fix at {site:#x} replaces")
+            sys.exit(f"the stock binary does not hold the code the fix at {site:#x} replaces")
         writes.append({"image": "osos", "offset": f"{site:#x}", "data": data.hex(), "expect_sha256": stock_sha256})
 
     patch = {
@@ -224,8 +238,8 @@ def main():
         "name": "RainbOS core M2",
         "description": "Safe-boot check, heap report in RainbOS\\heap.txt, the extension loader, which loads "
                        "RainbOS\\ext\\*.rbx and logs to RainbOS\\load.txt, extension strings and menu items, "
-                       "two shuffle fixes, and an EQ pre-cut that stops the presets clipping "
-                       "(tickets 0033, 0035, 0054, 0083 and 0069).",
+                       "two shuffle fixes, an EQ pre-cut that stops the presets clipping, and a WAV fix that plays "
+                       "each WAV track's last 1,152 frames (tickets 0033, 0035, 0054, 0083, 0069 and 0077).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,
     }

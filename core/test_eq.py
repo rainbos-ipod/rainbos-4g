@@ -5,7 +5,7 @@
 
 Builds the core, builds a firmware area with it through the installer's command line, and boots stock 3.1.1 and
 the core on testlib disks whose songs are 100 Hz, 1 kHz and 10 kHz sines at -6 dBFS. Each run chooses one row of
-Settings > EQ, plays the first song and records 3 s of what the I2S output plays with rainbow-emu's `record`. The
+Settings > EQ, plays the first song and records 4 s of what the I2S output plays with rainbow-emu's `record`. The
 test compares the recordings: clipped samples, sample-for-sample equality, and the level at each frequency against
 the gain Apple's filter records give, computed here from the stock binary's table. Needs what test_e2e.py needs,
 and a rainbow-emu with `record` (00e3a7c or later). Runs in parallel, one per processor; it takes about a minute.
@@ -34,6 +34,10 @@ TONES = (100, 1000, 10000)
 # testlib's tone is a sine at half of full scale.
 INPUT_RMS_DB = 20 * math.log10(0.5 / math.sqrt(2))
 FULL_SCALE = (-32768, 32767)
+# testlib's songs are 1 s long and start with a zero sample, which songs() does not count; Apple's WAV decoder
+# reads 1,152 frames a slot.
+SONG_FRAMES = 44100 - 1
+WAV_SLOT_FRAMES = 1152
 
 # Settings > EQ, row 0 Off, then the 22 presets in the order Apple keeps them, which is the menu's.
 PRESETS = ["Acoustic", "Bass Booster", "Bass Reducer", "Classical", "Dance", "Deep", "Electronic", "Flat", "Hip Hop",
@@ -67,7 +71,7 @@ def eq_script(row):
     return ("wait 10s\npress select\nwait 1s\nturn 14\nwait 300ms\npress select\nwait 1s\nturn 34\nwait 300ms\n"
             "press select\nwait 1s\n" + turns + "screenshot eq.png\npress select\nwait 1s\npress menu\nwait 1s\n"
             "press menu\nwait 1s\nturn -20\nwait 300ms\npress select\nwait 1s\nturn 15\nwait 300ms\npress select\n"
-            "wait 1s\nrecord out.wav\npress select\nwait 3s\nrecord-stop\n")
+            "wait 1s\nrecord out.wav\npress select\nwait 4s\nrecord-stop\n")
 
 
 def frames(path):
@@ -188,17 +192,22 @@ class EqInEmulator(unittest.TestCase):
         self.assertGreater(clipped(self.wav["stock", RNB, 100]), 10_000)
         self.assertEqual(clipped(self.wav["core", RNB, 100]), 0)
 
-    def test_with_eq_off_the_core_plays_what_stock_plays_sample_for_sample(self):
-        # The core's other work moves where each song starts by a few ms, so compare song by song; the recording
-        # ends during the third.
+    def test_with_eq_off_the_core_plays_what_stock_plays_and_the_end_stock_loses(self):
+        # The core's other work moves where each song starts by a few ms, and its longer songs meet Apple's 500 ms
+        # music tick at other times, so the gaps differ: compare song by song, as far as both recordings go. Stock
+        # stops each WAV song one slot, 1,152 frames, short of its end; the core's WAV fix plays them.
         for hz in TONES:
             stock, core = songs(self.wav["stock", OFF, hz]), songs(self.wav["core", OFF, hz])
-            self.assertEqual(len(core), len(stock), hz)
-            self.assertGreaterEqual(len(stock), 3, hz)
-            for i, (s, c) in enumerate(zip(stock, core)):
-                n = min(len(s), len(c)) if i == len(stock) - 1 else max(len(s), len(c))
-                self.assertGreater(n, 30_000, (hz, i))
+            both = min(len(stock), len(core))
+            self.assertGreaterEqual(both, 3, hz)
+            for i, (s, c) in enumerate(zip(stock[:both], core[:both])):
+                last = i == len(stock) - 1 or i == len(core) - 1
+                n = min(len(s), len(c)) if last else len(s)
+                self.assertGreater(n, 0, (hz, i))
                 self.assertTrue(c[:n] == s[:n], f"song {i + 1} of the {hz} Hz disk differs")
+                if not last:
+                    self.assertEqual(len(s), SONG_FRAMES - WAV_SLOT_FRAMES, (hz, i))
+                    self.assertEqual(len(c), SONG_FRAMES, (hz, i))
 
     def test_the_records_reproduce_the_gains_0048_measured_on_stock(self):
         for name, gains in MEASURED_IN_0048.items():
