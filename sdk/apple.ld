@@ -141,6 +141,14 @@ site_gl_worker_dsp   = 0x15a8c4; /* the output worker is about to run the DSP on
                                     add r1, r4, #0x88 */
 site_gl_worker_bytes = 0x15a8cc; /* the output worker has run the DSP, r0 the bytes to submit, r4 the output queue,
                                     whose slot is at + 0xdc; mov r5, r0 */
+site_gl_mp3_open     = 0xdb594;  /* the MP3 decoder's open has read the first bytes at the audio offset through the
+                                    engine's file reader: r8 the buffer, r0 the bytes read, r5 the decoder, r4 the
+                                    decoder + 0x3000, whose + 0xbc4 is the audio offset it seeks to next; on the COP;
+                                    mov r1, r8 */
+site_gl_aac_open     = 0xdbe78;  /* the AAC decoder's open has opened the engine's file reader, at [r5 + 0x18], r5
+                                    the decoder; on the COP; ldr r0, [r6, #4] */
+site_gl_import       = 0xb693c;  /* the importer has made track record r0, or 0, from the mhit header at sp + 0x424,
+                                    in the CPU's byte order; movs r4, r0 */
 
 /* The playing queue, ticket 0075. The music manager holds the playing queue at + 0x44, On-The-Go at + 0x48, the
    database at + 0xa70 and the browse filter byte at + 0xa78; [manager] is the preferences object and its + 4 the

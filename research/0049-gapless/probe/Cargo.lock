@@ -115,7 +115,7 @@ checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 [[package]]
 name = "rainbow-emu"
 version = "0.1.0"
-source = "git+file:///Users/michael/code/rainbow-emu?rev=00e3a7c#00e3a7cc6aff5cea6f8b8bb85e74cbef7871baf7"
+source = "git+file:///Users/michael/code/rainbow-emu?rev=e03179f#e03179febe99852528787ca65828cca3f9aeed0a"
 dependencies = [
  "armv4t_emu",
  "gdbstub",

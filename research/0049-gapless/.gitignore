@@ -6,3 +6,4 @@ stub/out/
 media/*.wav
 media/*.mp3
 __pycache__/
+media/aac/
