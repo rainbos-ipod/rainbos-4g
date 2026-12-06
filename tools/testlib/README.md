@@ -80,6 +80,11 @@ greyscale PNG (`src/cover.rs`). Each cover is a black border around a 4 x 4 grid
 and black cells picked from the album's number, so every album's cover is its own. The manifest counts the albums
 with covers. The album-art extension's test uses it.
 
+`--late-album` adds a two-song album, "Late Arrivals" by "Rainbow Test Late", with no cover, after the `--tracks`
+songs and at the end of the Rainbow Test playlist. Every other track, name and file is as it is without the option,
+so an image with it holds the same library plus one album synced since: what a tool that read the library before
+the sync, such as the installer's album art converter, has not seen. The album-art extension's test uses it.
+
 `--audiobooks` adds 21 long `.m4b` files of silent AAC-LC, built bit by bit: 4, 12, 14, 26 and 28 hours, each at
 44.1 and 22.05 kHz, mono and stereo, plus a 4-hour stereo file with a version 1 `mdhd`. The media timescale is the
 sample rate, as iTunes writes it, so a 28-hour file at 44.1 kHz has more samples than 32 bits can count and

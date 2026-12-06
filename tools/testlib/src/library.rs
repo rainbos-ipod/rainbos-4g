@@ -17,6 +17,10 @@ pub const TIMESTAMP: u32 = 3_850_070_400;
 pub const FOLDERS: usize = 50;
 pub const BOOK_ARTIST: &str = "Rainbow Test Books";
 pub const BOOK_ALBUM: &str = "Audiobook Tests";
+pub const LATE_ARTIST: &str = "Rainbow Test Late";
+pub const LATE_ALBUM: &str = "Late Arrivals";
+/// The songs of the late album.
+pub const LATE_SONGS: usize = 2;
 
 const SYLLABLES: [&str; 36] = [
     "ka", "lo", "ren", "mi", "sa", "tor", "vel", "an", "bri", "dun", "el", "fa", "gor", "hal", "is", "jun", "kel",
@@ -101,6 +105,10 @@ pub struct Options {
     pub covers: bool,
     /// How long every song's audio is, in seconds; 0 means 1.
     pub seconds: u32,
+    /// Add [`LATE_ALBUM`] by [`LATE_ARTIST`], [`LATE_SONGS`] songs with no cover, after the `tracks` songs and at
+    /// the end of the Rainbow Test playlist, leaving every other track as it is without it: an album synced after a
+    /// tool read the library.
+    pub late_album: bool,
 }
 
 pub struct Library {
@@ -259,6 +267,43 @@ pub fn build(opts: &Options) -> Library {
         album_index += 1;
     }
 
+    let mut late = Vec::new();
+    if opts.late_album {
+        for t in 0..LATE_SONGS {
+            let index = tracks.len();
+            let (length_ms, size) = match &song_audio {
+                Some((bytes, ms)) => (*ms, bytes.len() as u32),
+                None => (song_ms, song_ms * (mp3::BITRATE_KBPS / 8)),
+            };
+            late.push(100 + index as u32);
+            tracks.push(Track {
+                id: 100 + index as u32,
+                dbid: rng.next(),
+                title: format!("Late Song {}", t + 1),
+                artist: LATE_ARTIST.to_string(),
+                album: LATE_ALBUM.to_string(),
+                album_artist: Some(LATE_ARTIST.to_string()),
+                sort_artist: None,
+                sort_album_artist: None,
+                composer: None,
+                genre: GENRES[0].to_string(),
+                year: 2026,
+                track_number: t as u32 + 1,
+                track_count: LATE_SONGS as u32,
+                compilation: false,
+                length_ms,
+                size,
+                bitrate_kbps,
+                sample_rate,
+                folder: index % FOLDERS,
+                file_name: format!("T{index:06}.{ext}"),
+                media: Media::Song,
+                wav,
+                cover: None,
+            });
+        }
+    }
+
     if opts.audiobooks {
         let set = mp4::standard_set();
         for (i, book) in set.iter().enumerate() {
@@ -297,13 +342,13 @@ pub fn build(opts: &Options) -> Library {
         master: true,
         track_ids: tracks.iter().map(|t| t.id).collect(),
     }];
-    let songs: Vec<u32> = tracks.iter().filter(|t| t.media == Media::Song).map(|t| t.id).collect();
+    let songs: Vec<u32> = tracks.iter().filter(|t| t.media == Media::Song && !late.contains(&t.id)).map(|t| t.id).collect();
     if !songs.is_empty() {
         playlists.push(Playlist {
             name: "Rainbow Test".to_string(),
             dbid: rng.next(),
             master: false,
-            track_ids: songs.iter().take(25).rev().copied().collect(),
+            track_ids: songs.iter().take(25).rev().chain(&late).copied().collect(),
         });
     }
 

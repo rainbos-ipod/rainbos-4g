@@ -20,6 +20,8 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
   --left-only           with --tone, put the sine in the left channel only and leave the right silent
   --seconds <n>         make every song's audio <n> seconds long instead of 1
   --covers              with --audio, embed a generated front cover in the songs of every other album
+  --late-album          add a 2-song album, Late Arrivals, after the others and at the end of Rainbow Test,
+                        leaving the rest as without it: an album synced after a tool read the library
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
   --cluster-bytes <n>   FAT32 cluster size (default 4096)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
@@ -48,7 +50,7 @@ fn run() -> Result<(), String> {
         _ => {}
     }
     let mut opts = ImageOptions {
-        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0 },
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false },
         cluster_bytes: 4096,
         volume_mib: 0,
         files: Vec::new(),
@@ -72,6 +74,7 @@ fn run() -> Result<(), String> {
             "--left-only" => opts.library.tone_left_only = true,
             "--seconds" => opts.library.seconds = num(&val()?)? as u32,
             "--covers" => opts.library.covers = true,
+            "--late-album" => opts.library.late_album = true,
             "--audiobooks" => opts.library.audiobooks = true,
             "--cluster-bytes" => opts.cluster_bytes = num(&val()?)? as u32,
             "--volume-mib" => opts.volume_mib = num(&val()?)?,
