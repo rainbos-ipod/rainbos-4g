@@ -8,6 +8,7 @@ audiobook set with the scripts in research/0052-audiobooks: database bookmarks, 
 track. Each run opens Music > Audiobooks, starts a book, presses what it needs and saves Now Playing; the test
 reads the elapsed and remaining time off the screen. Some runs boot stock 3.1.1 too, to show what the fix changes.
 Two runs save their disk after a book and a song, and the next boots check the book resumes from Play Counts.
+Two runs switch from one book to another and back (ticket 0087).
 Needs what test_e2e.py needs. Runs in parallel, one per processor. Everything it writes goes under build/audiobooks.
 """
 
@@ -74,9 +75,8 @@ CHAPTER_BOOK = 16
 SCRUB = "wait 3s\npress select\nturn 40\nscreenshot scrubbed.png\nwait 4s\nscreenshot after.png\n"
 # Play Counts. Apple writes iPod_Control\iTunes\Play Counts, with each book's bookmark, when the disk spins down
 # after a play press has read it, about 3 s after the press, if a count or bookmark changed. So: play 20 s of a book,
-# start the first song, and wait 6 s; that disk is the next boot's. In rainbow-emu a track chosen after a book never
-# starts, on stock too, but its press is enough for the write. Then the next boot either resumes the book, or plays
-# the ten songs to their end first, which returns to the main menu, and then resumes it.
+# start the first song, and wait 6 s; that disk is the next boot's. Then the next boot either resumes the book, or
+# plays the ten songs to their end first, which returns to the main menu, and then resumes it.
 PLAY_COUNTS = "iPod_Control/iTunes/Play Counts"
 BOOKMARKED = 16
 TO_MUSIC = "turn -40\nwait 300ms\npress select\nwait 1s\nturn -40\nwait 300ms\nturn 4\n"
@@ -90,8 +90,16 @@ BOOK_THEN_SONG = ("wait 20s\n" + "press menu\nwait 1s\n" * 3 + TO_FIRST_SONG
 SAVED_BOOT = ("wait 10s\npress select\nwait 1s\n", "wait 10s\nwait 1100ms\n")
 SONGS_THEN_BOOK = (TO_FIRST_SONG + "press select\nwait 12s\nscreenshot songs.png\n" + TO_BOOK
                    + "press select\nwait 3s\nscreenshot a.png\n")
-# Play 5 s, go back to the Audiobooks list, where the book is still chosen, and start it again; three times. In
-# rainbow-emu every second start leaves the time standing still on stock too, so each start is read after 1 s.
+# Book A, then book B, then A and B again, each started from the Audiobooks list: A is the 4 h 22.05 kHz mono book
+# at index 16, B the 28 h 22.05 kHz mono book four rows up. A plays 20 s and B 10 s; each start is read 3 s after
+# Select. The wheel's first turn after a press loses four positions.
+SWITCH_A, SWITCH_B = 16, 12
+UP_TO_B = "press menu\nwait 1s\nturn -4\nwait 100ms\n" + "turn -5\nwait 100ms\n" * 4 + "press select\nwait 3s\n"
+DOWN_TO_A = "press menu\nwait 1s\nturn 4\nwait 100ms\n" + "turn 5\nwait 100ms\n" * 4 + "press select\nwait 3s\n"
+SWITCH = ("wait 20s\nscreenshot a1.png\n" + UP_TO_B + "screenshot b0.png\nwait 10s\nscreenshot b1.png\n"
+          + DOWN_TO_A + "screenshot a2.png\n" + UP_TO_B + "screenshot b2.png\n")
+# Play 5 s, go back to the Audiobooks list, where the book is still chosen, and start it again; three times. Each
+# start is read after 1 s.
 REOPEN = "wait 5s\nscreenshot a1.png\n" + "".join(
     f"press menu\nwait 1s\npress select\nwait 1s\nscreenshot {n}0.png\nwait 4s\nscreenshot {n}1.png\n" for n in "bcd")
 
@@ -238,6 +246,8 @@ class AudiobooksInEmulator(unittest.TestCase):
             jobs[f"stock-start-{i}"] = ("stock", "books", open_book(i) + "press select\nwait 3s\nscreenshot a.png\n")
 
         for fw in firmware:
+            jobs[f"{fw}-switch"] = (fw, "books", open_book(SWITCH_A) + "press select\n" + SWITCH)
+        for fw in firmware:
             jobs[f"{fw}-book-then-song"] = (fw, "books", open_book(BOOKMARKED) + "press select\n" + BOOK_THEN_SONG)
 
         def emulate(item):
@@ -327,6 +337,23 @@ class AudiobooksInEmulator(unittest.TestCase):
                 # Stock's bookmark moves back by about 40 s each time.
                 self.assertIn(t[start][0] - t[before][0], moves, (fw, start, t))
 
+    def test_switching_from_one_book_to_another_and_back_resumes_each_where_it_stopped(self):
+        # Each book is told by its length. Each start is read 3 s after Select, and the book stopped about 1 s after
+        # the screen before: so 3 to 5 s on, or 1 to 3 s into B the first time. Until rainbow-emu 0087, B never
+        # started.
+        for fw in ("core", "stock"):
+            t = self.times[f"{fw}-switch"]
+            for shot, book in (("a1", SWITCH_A), ("b0", SWITCH_B), ("b1", SWITCH_B), ("a2", SWITCH_A),
+                               ("b2", SWITCH_B)):
+                elapsed, remaining = t[shot]
+                self.assertIsNotNone(elapsed, (fw, shot, t))
+                self.assertAlmostEqual(elapsed - remaining, BOOKS[book][1] // 1000, delta=1, msg=(fw, shot, t))
+            self.assertIn(t["a1"][0], range(19, 22), (fw, t))
+            self.assertIn(t["b0"][0], range(1, 4), (fw, t))
+            self.assertIn(t["b1"][0] - t["b0"][0], range(9, 12), (fw, t))
+            self.assertIn(t["a2"][0] - t["a1"][0], range(3, 6), (fw, t))
+            self.assertIn(t["b2"][0] - t["b1"][0], range(3, 6), (fw, t))
+
     def test_next_goes_to_the_next_chapter_whatever_the_chapter_tracks_timescale(self):
         # From 1:58:20, Next goes to the 11th chapter, at 2:00:00, and the screen, 1 s after the press, shows
         # 1:59:59 or 2:00:00: the seek lands on the frame before 2:00:00 and play resumes within the second. Stock
@@ -349,8 +376,8 @@ class AudiobooksInEmulator(unittest.TestCase):
         self.assertLess(t["n2"][0], 9080)
         t = self.times["core-chap200e"]
         self.assertIn(t["n1"][0], range(14328, 14331))
-        # Next from the last chapter leaves the book. In rainbow-emu the next book does not start and the player
-        # goes to the main menu, on stock too, as from the last of 20 chapters.
+        # Next from the last chapter leaves the book for the main menu, on stock too, as from the last of 20
+        # chapters.
         self.assertEqual(t["n2"], (None, None))
         for fw in ("core", "stock"):
             self.assertEqual(self.times[f"{fw}-chap20e"]["n1"], (None, None), fw)

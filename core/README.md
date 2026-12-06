@@ -166,10 +166,9 @@ shows its length, version 1 books included, which stock refuses; that every book
 20 minutes before its end; that a scrub near the end of the longest book plays on from where it was let go; that
 reopening a book three times resumes where it stopped, where stock loses about 40 s each time; that Next goes to
 the next chapter at timescale 1000 and 44,100; that Next steps past chapter 127 of 200 and reaches chapter 200;
-and that short books and songs show the same screens as on stock. It runs about 80 emulator runs, one per processor
-at a time, in about 100 s. Resuming after another track and after a restart are not tested here: in rainbow-emu a
-second book does not start after another track, and 3.1.1 never wrote its own bookmarks, so a restart resumes from
-the database bookmark, which the resume test covers.
+that switching from one book to another and back resumes each where it stopped; that a book resumes from Play
+Counts after a restart and after other tracks; and that short books and songs show the same screens as on stock. It
+runs about 90 emulator runs, one per processor at a time, in about four minutes.
 
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
 that matters. The results are in the installer repository's
