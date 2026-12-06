@@ -7,6 +7,7 @@ Builds the core, builds a firmware area with it through the installer's command 
 audiobook set with the scripts in research/0052-audiobooks: database bookmarks, and books with a QuickTime chapter
 track. Each run opens Music > Audiobooks, starts a book, presses what it needs and saves Now Playing; the test
 reads the elapsed and remaining time off the screen. Some runs boot stock 3.1.1 too, to show what the fix changes.
+Two runs save their disk after a book and a song, and the next boots check the book resumes from Play Counts.
 Needs what test_e2e.py needs. Runs in parallel, one per processor. Everything it writes goes under build/audiobooks.
 """
 
@@ -68,6 +69,24 @@ CHAPTER_BOOKS = [("chap20", 20, 1000, 7_100_000), ("chap20t", 20, 44100, 7_100_0
 CHAPTER_BOOK = 16
 # Three seconds into a resume, Select starts a scrub and 40 wheel positions move it about 36 s on.
 SCRUB = "wait 3s\npress select\nturn 40\nscreenshot scrubbed.png\nwait 4s\nscreenshot after.png\n"
+# Play Counts. Apple writes iPod_Control\iTunes\Play Counts, with each book's bookmark, when the disk spins down
+# after a play press has read it, about 3 s after the press, if a count or bookmark changed. So: play 20 s of a book,
+# start the first song, and wait 6 s; that disk is the next boot's. In rainbow-emu a track chosen after a book never
+# starts, on stock too, but its press is enough for the write. Then the next boot either resumes the book, or plays
+# the ten songs to their end first, which returns to the main menu, and then resumes it.
+PLAY_COUNTS = "iPod_Control/iTunes/Play Counts"
+BOOKMARKED = 16
+TO_MUSIC = "turn -40\nwait 300ms\npress select\nwait 1s\nturn -40\nwait 300ms\nturn 4\n"
+TO_SONGS = TO_MUSIC + "turn 5\nwait 100ms\n" * 3 + "press select\nwait 1s\n"
+TO_FIRST_SONG = TO_SONGS + "turn 5\nwait 100ms\n" * 21
+TO_BOOK = (TO_MUSIC + "turn 5\nwait 100ms\n" * 7
+           + "press select\nwait 1s\n" + "turn 5\nwait 100ms\n" * BOOKMARKED)
+BOOK_THEN_SONG = ("wait 20s\n" + "press menu\nwait 1s\n" * 3 + TO_FIRST_SONG
+                  + "press select\nwait 6s\nscreenshot song.png\n")
+# A disk Apple wrote Preferences on boots to the main menu: the English press's time, with no press.
+SAVED_BOOT = ("wait 10s\npress select\nwait 1s\n", "wait 10s\nwait 1100ms\n")
+SONGS_THEN_BOOK = (TO_FIRST_SONG + "press select\nwait 12s\nscreenshot songs.png\n" + TO_BOOK
+                   + "press select\nwait 3s\nscreenshot a.png\n")
 # Play 5 s, go back to the Audiobooks list, where the book is still chosen, and start it again; three times. In
 # rainbow-emu every second start leaves the time standing still on stock too, so each start is read after 1 s.
 REOPEN = "wait 5s\nscreenshot a1.png\n" + "".join(
@@ -92,6 +111,21 @@ def open_book(index):
     """Choose English, then Music > Audiobooks, and go down to the book at `index`; Select starts it."""
     return ("wait 10s\npress select\nwait 1s\npress select\nwait 1s\nturn 4\n" + "turn 5\nwait 100ms\n" * 7
             + "press select\nwait 1s\n" + "turn 5\nwait 100ms\n" * index)
+
+
+def play_counts(image):
+    """Each track's (play count, bookmark in ms) from a disk's Play Counts file, in database order, or None without
+    the file."""
+    r = subprocess.run([str(TESTLIB), "cat", str(image), PLAY_COUNTS], capture_output=True)
+    if r.returncode != 0:
+        return None
+    data = r.stdout
+    header, entry, count = (int.from_bytes(data[i:i + 4], "little") for i in (4, 8, 12))
+    out = []
+    for i in range(count):
+        e = data[header + i * entry:header + (i + 1) * entry]
+        out.append((int.from_bytes(e[0:4], "little"), int.from_bytes(e[8:12], "little")))
+    return out
 
 
 def screen(png):
@@ -192,22 +226,40 @@ class AudiobooksInEmulator(unittest.TestCase):
         for i in VERSION_1 + SHORT:
             jobs[f"stock-start-{i}"] = ("stock", "books", open_book(i) + "press select\nwait 3s\nscreenshot a.png\n")
 
+        for fw in firmware:
+            jobs[f"{fw}-book-then-song"] = (fw, "books", open_book(BOOKMARKED) + "press select\n" + BOOK_THEN_SONG)
+
         def emulate(item):
             name, (fw, disk, script) = item
             out = WORK / name
             shutil.rmtree(out, ignore_errors=True)
             out.mkdir()
             (out / "script.txt").write_text(script)
+            saved = WORK / f"{name}.img"
+            saved.unlink(missing_ok=True)
             r = subprocess.run([str(EMU), "--firmware", str(firmware[fw]), "--disk", str(disks[disk]),
                                 "--board", "0x50013", "--quiet", "--script", str(out / "script.txt"),
-                                "--out", str(out)], capture_output=True, text=True)
+                                "--out", str(out)] + (["--save-disk", str(saved)] if name in SAVE else []),
+                               capture_output=True, text=True)
             shots = sorted(out.glob("*.png"))
             if not shots:
                 raise AssertionError(f"{name} saved no screen:\n{r.stdout}{r.stderr}")
             return name, {p.stem: now_playing_times(p) for p in shots}, {p.stem: screen(p) for p in shots}
 
+        SAVE = {f"{fw}-book-then-song" for fw in firmware}
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             done = list(pool.map(emulate, jobs.items()))
+        # The next boot of each disk the book and the song left.
+        cls.play_counts = {}
+        again = {}
+        for fw in firmware:
+            disks[fw] = WORK / f"{fw}-book-then-song.img"
+            cls.play_counts[fw] = play_counts(disks[fw])
+            again[f"{fw}-restart"] = (fw, fw, open_book(BOOKMARKED).replace(*SAVED_BOOT, 1)
+                                      + "press select\nwait 3s\nscreenshot a.png\n")
+            again[f"{fw}-songs-then-book"] = (fw, fw, SONGS_THEN_BOOK.replace("turn -40\n", SAVED_BOOT[1] + "turn -40\n", 1))
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            done += list(pool.map(emulate, again.items()))
         cls.times = {name: times for name, times, _ in done}
         cls.screens = {name: screens for name, _, screens in done}
 
@@ -276,6 +328,23 @@ class AudiobooksInEmulator(unittest.TestCase):
         self.assertEqual(t["n2"], (None, None))
         for fw in ("core", "stock"):
             self.assertEqual(self.times[f"{fw}-chap20e"]["n1"], (None, None), fw)
+    def test_a_book_resumes_from_play_counts_after_a_restart_and_after_other_tracks(self):
+        for fw in ("stock", "core"):
+            counts = self.play_counts[fw]
+            self.assertIsNotNone(counts, f"{fw}: no Play Counts")
+            # The book played from Select through the menus to the song's press, about 30 s; nothing else.
+            marked = [ms for _, ms in counts if ms]
+            self.assertEqual(len(marked), 1, (fw, counts))
+            self.assertIn(marked[0] // 1000, range(20, 40), fw)
+            bookmark = marked[0] // 1000
+            for run in ("restart", "songs-then-book"):
+                elapsed, remaining = self.times[f"{fw}-{run}"]["a"]
+                self.assertIsNotNone(elapsed, (fw, run))
+                self.assertIn(elapsed - bookmark, range(0, 4), (fw, run))
+                self.assertAlmostEqual(elapsed - remaining, BOOKS[BOOKMARKED][1] // 1000, delta=1, msg=(fw, run))
+            # The songs played to their end and left Now Playing before the book was chosen.
+            self.assertEqual(self.times[f"{fw}-songs-then-book"]["songs"], (None, None), fw)
+
     def test_short_books_and_songs_show_what_stock_shows(self):
         for i in SHORT:
             self.assertEqual(self.screens[f"core-start-{i}"], self.screens[f"stock-start-{i}"], BOOKS[i][0])
