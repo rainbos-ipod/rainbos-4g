@@ -1,0 +1,46 @@
+{
+  "album-art": {
+    "sha256": "6deae2e47d2f36740204c12295029721ac21bfd5de97b923e5380cd71eceab46",
+    "version": "1.0"
+  },
+  "album-artists": {
+    "sha256": "6161928b68586203d1c31e8e05496e3037dc876f3d42b32cddbe240d1707f465",
+    "version": "1.0"
+  },
+  "album-mix": {
+    "sha256": "5a745dbc579c3bd60c0ffff5036b03e7ad4da0fcae5ab0d6c70ab2a960721679",
+    "version": "1.0"
+  },
+  "crossfeed": {
+    "sha256": "1dd7e0fb1e648eb6111097a96a887810f4925eaea815269ea05a74a24802d157",
+    "version": "1.0"
+  },
+  "custom-eq": {
+    "sha256": "7166f4edbc710881137320f44d3ed74e0e6af1372f39297f51dca0b8ca79dc4d",
+    "version": "1.0"
+  },
+  "gapless": {
+    "sha256": "07573d2e68944bcfc6701f18d39e663585a6068e35b43df1eef1a7c2ce6d065a",
+    "version": "1.0"
+  },
+  "hello": {
+    "sha256": "774c429526a97e9a816e5de6525d30d6f1f2314efe27db26fab87a2d6074de96",
+    "version": "1.0"
+  },
+  "hold-menu": {
+    "sha256": "62fd51b4c07f09198577879bb694234b0dba3c035c6a1f7ffa6d9c4c3ccb3aaa",
+    "version": "1.0"
+  },
+  "long-names": {
+    "sha256": "817957b978b96123745697722160f0a32c378687e1ea5efcc34e657261397518",
+    "version": "1.0"
+  },
+  "quick-scroll": {
+    "sha256": "616bf3321618d63cad949da834481416a0296cd2ee49b2cfc01c33f4c40cf7e9",
+    "version": "1.0"
+  },
+  "up-next": {
+    "sha256": "d1cd886680067c8b2786870e497fb76b97ac524cbea444907c69e59c76f18c30",
+    "version": "1.0"
+  }
+}

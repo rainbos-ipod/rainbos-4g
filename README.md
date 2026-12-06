@@ -73,11 +73,31 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.
-- [`tools/regress.py`](tools/regress.py): the full regression. It runs every suite in `core/` and `extensions/`,
+- [`tools/regress.py`](tools/regress.py): the full regression. It runs every suite in `core/`, `extensions/` and `tools/`,
   six at a time, with each suite's output in `build/regress/`; `-j` sets how many at once.
 - [`tools/release.py`](tools/release.py): builds the core and every extension into `build/release/`, the folder
   the installer reads: `release.json`, the core's patch, and each extension's `.rbx` beside its `extension.json`.
-  Each `extension.json` carries what the installer's screen shows: `display_name`, `description`, `where`, and
-  optionally `menu_item`, `developer` (hello) and `conflicts`; the tool's docstring describes them.
+  Each `extension.json` carries its `version` and what the installer's screen shows: `display_name`,
+  `description`, `where`, and optionally `menu_item`, `developer` (hello) and `conflicts`; the tool's docstring
+  describes them. See [Extension versions](#extension-versions).
 - [`tools/armv4t-spike/`](tools/armv4t-spike/) — an unproven ARMv4T compile-and-link spike. Read its README
   before trusting it. It shows how to assemble and link at an absolute address; it does not show code that runs.
+
+## Extension versions
+
+Each `extension.json` has a `version`, `"major.minor"`, which started at `"1.0"`. `core/build_ext.py` puts it in a
+trailer after the `.rbx`'s image, the loader writes it beside the file's name in `RainbOS/load.txt`
+(`load custom-eq.rbx version 1.1: API ...`), and the installer reads it from each `.rbx` on the player and updates
+an extension whose version is older than the release's. A `.rbx` built before versions has none and counts as
+older than any version.
+
+**Bumping a version.** When you change an extension's code, raise its `version` in its `extension.json` in the same
+commit: the minor for a fix (`1.0` to `1.1`), the major for a change a person would notice. Versions compare as
+numbers, so `1.10` is newer than `1.9`.
+
+**The record.** `tools/release.py` keeps the last release's version and the SHA-256 of each `.rbx` in
+[`tools/release-record.json`](tools/release-record.json), and rewrites it after each release it makes. Commit it
+with the release's version bumps. The tool refuses a release where an extension's `.rbx` differs from the record's
+and its version doesn't, or where a version went down, naming each, and then writes nothing. The builds are
+reproducible, so an unchanged extension builds the same bytes; a new compiler changes every `.rbx`, and then,
+after checking nothing else changed, delete the record and run the tool again. `--record` points it elsewhere.

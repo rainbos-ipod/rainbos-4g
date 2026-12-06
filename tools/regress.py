@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every test suite in core/ and extensions/ several at a time.
+"""Run every test suite in core/, extensions/ and tools/ several at a time.
 
 Each suite runs as its own process, with its output in build/regress/<suite>.log, and passes or fails by its exit
 code. The slowest suites from the last run start first. Prints one line a suite and the end of each failing log, and
@@ -24,7 +24,8 @@ TIMES = LOGS / "times.json"
 
 
 def suites(filters):
-    found = sorted(REPO.glob("core/test_*.py")) + sorted(REPO.glob("extensions/*/test_*.py"))
+    found = sorted(REPO.glob("core/test_*.py")) + sorted(REPO.glob("extensions/*/test_*.py")) + sorted(
+        REPO.glob("tools/test_*.py"))
     names = [str(p.relative_to(REPO)) for p in found]
     return [n for n in names if not filters or any(f in n for f in filters)]
 
