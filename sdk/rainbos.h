@@ -1,11 +1,11 @@
-/* The RainbOS 4G extension interface, API 1.3. An extension includes this header, binds Apple's functions through
+/* The RainbOS 4G extension interface, API 1.4. An extension includes this header, binds Apple's functions through
  * the symbol file apple.ld, and is packed by core/build_ext.py into a container the core loads at boot. */
 
 #ifndef RAINBOS_H
 #define RAINBOS_H
 
 #define RAINBOS_API_MAJOR 1
-#define RAINBOS_API_MINOR 3
+#define RAINBOS_API_MINOR 4
 
 typedef unsigned int rainbos_u32;
 
@@ -100,6 +100,13 @@ struct rainbos_api {
     void (*redraw_row)(unsigned row);
     /* API 1.3. Closes the open list as Menu does: the list it opened from, if any, shows again. */
     void (*close_list)(void);
+    /* API 1.4. Allocates bytes from Apple's heap and counts them against the extension that calls it, as the heap
+     * it holds and the most it has held, in the core's report. Returns the block, word-aligned, or 0 when the heap
+     * has no room. The core tells which extension asked by the address the call returns to, so call it from the
+     * extension's own code. Memory taken with Apple's allocator directly is not counted. */
+    void *(*alloc)(rainbos_u32 bytes);
+    /* API 1.4. Gives back a block from alloc; 0 does nothing. */
+    void (*free)(void *block);
 };
 
 /* The core calls this once, after loading the extension and before installing its hooks. */

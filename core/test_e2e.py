@@ -5,8 +5,10 @@
 
 Builds the core and the hello extension, builds a firmware area with the core through the installer's command
 line, and boots it in rainbow-emu on 100-track testlib disks holding RainbOS/hello.txt. One disk has no
-extensions. The extension disk holds, in RainbOS/ext, hello, a second copy of hello that hooks the same site, a
-copy marked API major 2, and two malformed copies: one cut short and one whose header claims 2^30 relocations. The
+extensions. The extension disk holds, in RainbOS/ext, hello, a second copy of hello, a copy with another ID that
+hooks the same site, a copy that hooks a site the core holds, a copy marked API major 2 and one marked with a newer
+minor, and two malformed copies: one cut short and one whose header claims 2^30 relocations. The load log gives each
+refusal's reason from the loader's fixed list. The
 bad-site disk holds no hello, only a copy expecting another instruction at its site and a copy that hooks its
 site twice. The runs: the extension disk with and without Menu+Play held from reset, the bad-site disk, the plain
 disk, and the plain disk on USB power. Each run opens the About screen and saves it; the test reads
@@ -40,6 +42,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from build import HOOKS  # noqa: E402
+from build_ext import api_version  # noqa: E402
 
 WORK = REPO / "build/e2e"
 # The development player's firmware partition, 80,262 sectors.
@@ -80,14 +84,20 @@ SETTING_ON_SCREEN = "5e99d2af3a744583cb3a9a6fc0c871a0f5e70003585dacd24634e839148
 SETTING_FILE_ON = bytes.fromhex("52425331 01000000 feffffff")
 # The next boot of the same disk, left until its first tick, as when a try at disk mode boots the menus instead.
 AGAIN = "wait 12s\n"
-# The container: API major at 4, hook count at 0x14, relocation count at 0x18, hooks of 36 bytes from 0x30, each
-# with its expected instruction at +28.
+# The container: API major at 4 and minor at 6, hook count at 0x14, relocation count at 0x18, the ID at 0x1c, hooks
+# of 36 bytes from 0x30, each with its site's name, its address at +24 and its expected instruction at +28.
 API_MAJOR_AT = 4
+API_MINOR_AT = 6
 HOOKS_AT = 0x14
 RELOCS_AT = 0x18
+ID_AT = 0x1C
 HEADER = 0x30
 HOOK = 36
+FIRST_HOOK_ADDRESS_AT = HEADER + 24
 FIRST_HOOK_EXPECT_AT = HEADER + 28
+API = "{}\\.{}".format(*api_version())
+# A site the core hooks: the resource lookup's exit, and the instruction stock holds there.
+CORE_SITE, CORE_SITE_STOCK = next((site, word) for site, word, stub, _ in HOOKS if stub == "hook_resource")
 # The About screen's Version row, rows 93 to 107 of the screen, as hello draws it: the SHA-256 of the pixels,
 # recorded from a run whose screenshot was checked by eye. Only the hash is kept.
 VERSION_ROWS = range(93, 108)
@@ -153,6 +163,13 @@ class CoreInEmulator(unittest.TestCase):
         cls.stock_site = struct.unpack_from("<I", hello, FIRST_HOOK_EXPECT_AT)[0]
         api2 = bytearray(hello)
         struct.pack_into("<H", api2, API_MAJOR_AT, 2)
+        newer = bytearray(hello)
+        struct.pack_into("<H", newer, API_MINOR_AT, api_version()[1] + 1)
+        other = bytearray(hello)
+        other[ID_AT:ID_AT + 20] = b"other".ljust(20, b"\0")
+        coresite = bytearray(other)
+        coresite[HEADER:HEADER + 24] = b"resource_exit".ljust(24, b"\0")
+        struct.pack_into("<II", coresite, FIRST_HOOK_ADDRESS_AT, CORE_SITE, CORE_SITE_STOCK)
         badsite = bytearray(hello)
         struct.pack_into("<I", badsite, FIRST_HOOK_EXPECT_AT, cls.stock_site ^ 1)
         twice = bytearray(hello[:HEADER + HOOK] + hello[HEADER:])
@@ -160,7 +177,8 @@ class CoreInEmulator(unittest.TestCase):
         huge = bytearray(hello)
         struct.pack_into("<I", huge, RELOCS_AT, 1 << 30)
         containers = {"hello.rbx": hello, "hello2.rbx": hello, "api2.rbx": api2, "cut.rbx": hello[:len(hello) // 2],
-                      "big.rbx": huge, "badsite.rbx": badsite, "twice.rbx": twice}
+                      "big.rbx": huge, "badsite.rbx": badsite, "twice.rbx": twice, "newer.rbx": newer,
+                      "other.rbx": other, "coresite.rbx": coresite}
         for name, data in containers.items():
             (WORK / name).write_bytes(data)
 
@@ -178,7 +196,8 @@ class CoreInEmulator(unittest.TestCase):
         disk = WORK / "lib100.img"
         run(TESTLIB, "--tracks", 100, "--add", f"RainbOS/hello.txt={WORK / 'hello.txt'}", "--out", disk)
         # testlib lists a folder by name, so the malformed copies come before hello and find its site free.
-        disks = {"ext": ("big.rbx", "cut.rbx", "hello.rbx", "hello2.rbx", "api2.rbx"),
+        disks = {"ext": ("big.rbx", "cut.rbx", "hello.rbx", "hello2.rbx", "api2.rbx", "newer.rbx", "other.rbx",
+                         "coresite.rbx"),
                  "bad": ("badsite.rbx", "twice.rbx"), "menu": ("hello.rbx", "menu.rbx"),
                  "items": ("album-artists.rbx", "hello.rbx"), "setting": ("setting.rbx",)}
         for d, names in disks.items():
@@ -256,7 +275,7 @@ class CoreInEmulator(unittest.TestCase):
         self.assertIsNone(self.reports["usb"], self.reports["usb"])
 
     def test_the_extension_loads_and_the_about_screen_shows_rainbos(self):
-        self.assertRegex(self.load("ext"), r"(?im)^load hello2?\.rbx: API 1\.3, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
+        self.assertRegex(self.load("ext"), rf"(?im)^load hello2?\.rbx: API {API}, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
         self.assertIn("hook about_version at 0x766c4", self.load("ext"))
         self.assertEqual(version_row(self.about("ext")), VERSION_ROW_RAINBOS)
 
@@ -267,27 +286,40 @@ class CoreInEmulator(unittest.TestCase):
         self.assertEqual(version_row(self.about("held")), version_row(self.about("plain")))
 
     def test_an_extension_whose_hook_site_holds_another_instruction_is_refused(self):
-        self.assertRegex(self.load("bad"), rf"(?im)^refuse badsite\.rbx: about_version at 0x766c4 holds "
+        self.assertRegex(self.load("bad"), rf"(?im)^refuse badsite\.rbx: differs: about_version at 0x766c4 holds "
                                            rf"{self.stock_site:#x}, not {self.stock_site ^ 1:#x}$")
         self.assertEqual(version_row(self.about("bad")), version_row(self.about("plain")))
 
     def test_an_extension_that_hooks_one_site_twice_is_refused(self):
-        self.assertRegex(self.load("bad"), r"(?im)^refuse twice\.rbx: two hooks at about_version at 0x766c4$")
+        self.assertRegex(self.load("bad"), r"(?im)^refuse twice\.rbx: damaged: two hooks at about_version at 0x766c4$")
 
-    def test_a_second_extension_hooking_a_taken_site_is_refused(self):
+    def test_a_second_copy_of_a_loaded_extension_is_refused_as_a_duplicate(self):
         load = self.load("ext")
         first = re.search(r"(?im)^load (hello2?\.rbx):", load)
         self.assertIsNotNone(first, load)
         second = "HELLO2.RBX" if first.group(1).upper() == "HELLO.RBX" else "HELLO.RBX"
-        self.assertRegex(load, rf"(?im)^refuse {second}: about_version at 0x766c4 is taken by {first.group(1)}$")
+        self.assertRegex(load, rf"(?im)^refuse {second}: duplicate: hello is loaded from {first.group(1)}$")
 
-    def test_an_extension_built_for_another_api_major_version_is_refused(self):
-        self.assertRegex(self.load("ext"), r"(?im)^refuse api2\.rbx: built for API 2\.3, the core has 1\.3$")
-
-    def test_malformed_containers_are_refused_without_a_crash(self):
+    def test_an_extension_hooking_a_site_another_extension_holds_is_refused_with_the_holder(self):
         load = self.load("ext")
-        self.assertRegex(load, r"(?im)^refuse cut\.rbx: ")
-        self.assertRegex(load, r"(?im)^refuse big\.rbx: ")
+        first = re.search(r"(?im)^load (hello2?\.rbx):", load)
+        self.assertIsNotNone(first, load)
+        self.assertRegex(load, rf"(?im)^refuse other\.rbx: taken: about_version at 0x766c4 is taken by {first.group(1)}$")
+
+    def test_an_extension_hooking_a_site_the_core_holds_is_refused_with_the_core_as_holder(self):
+        self.assertRegex(self.load("ext"), rf"(?im)^refuse coresite\.rbx: taken: resource_exit at {CORE_SITE:#x} is "
+                                           r"taken by the core$")
+
+    def test_an_extension_built_for_another_api_major_version_or_a_newer_minor_is_refused(self):
+        major, minor = api_version()
+        load = self.load("ext")
+        self.assertRegex(load, rf"(?im)^refuse api2\.rbx: api: built for API 2\.{minor}, the core has {API}$")
+        self.assertRegex(load, rf"(?im)^refuse newer\.rbx: api: built for API {major}\.{minor + 1}, the core has {API}$")
+
+    def test_malformed_containers_are_refused_as_damaged_without_a_crash(self):
+        load = self.load("ext")
+        self.assertRegex(load, r"(?im)^refuse cut\.rbx: damaged: the file is shorter than its header says, \d+ bytes$")
+        self.assertRegex(load, r"(?im)^refuse big\.rbx: damaged: its header gives sizes the loader does not accept$")
         self.assertIn("end of script", self.logs["ext"])
         self.assertEqual(version_row(self.about("ext")), VERSION_ROW_RAINBOS)
 

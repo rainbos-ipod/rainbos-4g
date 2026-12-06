@@ -44,7 +44,8 @@ extensions. The core does eleven things.
   close, and copies the first 48 bytes into the report.
 - **Heap report.** It writes `RainbOS\heap.txt`: free heap (`0x103ca088`), used bytes, the allocation count, a
   walk of the free list, the read-ahead cache's blocks, and the region table at `0x103cdca0`. Its header names
-  the disk and the cache request. It samples when the parse driver starts, when the
+  the disk and the cache request, and then the core's and each extension's code and data. Each sample also gives the
+  heap RainbOS holds, the core's and each extension's. It samples when the parse driver starts, when the
   importer exits, and every 10 s for the first minute, then every minute. It writes a sample as it takes it, or,
   during playback with the disk powered off, once the disk is on again or the music has stopped.
 - **Shuffle fixes.** Two of the bugs iPodFirm's Shuffle Fixes names, fixed by rewriting Apple's instructions in
@@ -101,6 +102,7 @@ python3 core/test_e2e.py
 python3 core/test_eq.py
 python3 core/test_eq_speed.py
 python3 core/test_audiobooks.py
+python3 core/test_ext_memory.py
 python3 core/test_now_playing_list.py
 ```
 
@@ -231,8 +233,9 @@ and stay in the report until the first event that finds the disk on again, as Ap
 cache, or the music stopped. At the menus the core writes as before, since without it nothing would write the
 report there once the disk is off; such a write still powers the disk on, with keys waiting meanwhile.
 
-Apple's open with mode 2 creates or truncates the file. Every write rewrites the whole report, whose lines have a
-fixed width; once the report is full, each new sample replaces the last line.
+Apple's open with mode 2 creates or truncates the file. Every write rewrites the whole report. Its lines are as
+long as their text, with no padding since format 3, which kept the writes about as small as format 2's when the
+samples grew; once the report has no room for a 512-byte line, each new sample replaces the last one.
 
 **Earlier boots.** Each boot rewrites `heap.txt` and `load.txt` at the parse driver. Before it does, on battery,
 the core copies `heap3.txt` to `heap4.txt`, `heap2.txt` to `heap3.txt`, `heap1.txt` to `heap2.txt` and
@@ -353,10 +356,34 @@ power: battery (gpio c 0x4, d 0x0)
 disk: hard disk, model "TOSHIBA MK2004GAL", firmware "JC102A"
 cache request: 128 blocks, Apple's
 read RainbOS\hello.txt: 14 bytes "hello, player."
-event=boot ms=129 free=27247000 used=879772 allocs=1187 free_blocks=1 free_sum=27247000 largest=27247000 cache_blocks=0 write_errors=0 last_error=0 regions=2 0x103ca0a4+0x3bf4 0x10530d24+0x1acf2d4
-event=import ms=160 free=26804368 ...
-event=tick ms=10118 free=1882144 used=26262000 allocs=8872 free_blocks=7 free_sum=1882144 largest=1879732 cache_blocks=95 ...
+core: image=28328 bss=67944 at=0x356f20 where=static, after Apple's image, outside the heap
+ext HELLO.RBX: id=hello image=372 bss=4 trampolines=52 block=428 at=0x11f2bbf8 where=cache
+event=boot ms=134 free=27243476 used=883708 allocs=1315 free_blocks=3 free_sum=27243476 largest=27242192 cache_blocks=0 write_errors=0 last_error=0 rainbos_heap=428 core_heap=0/440 ext.hello=0/0 regions=2 0x103ca0a4+0x3bf4 0x10530d24+0x1acf2d4
+event=import ms=166 free=26800828 ...
+event=tick ms=10114 free=1881384 used=26263532 allocs=8971 free_blocks=8 free_sum=1881384 largest=1878936 cache_blocks=95 write_errors=0 last_error=0 rainbos_heap=428 core_heap=0/36864 ext.hello=0/0 regions=2 ...
 ```
+
+Format 3 added what RainbOS's code, data and heap take
+([ticket 0100](../../rainbow-ipod-installer/issues/features/0100-each-extension-s-memory-in-the-core-s-report.md)),
+after RepriseOS's per-package figures. The header's `core` line gives the core's image, its code and initialised
+data, and its `.bss`, which live in RAM after Apple's image, outside Apple's heap. An `ext` line for each loaded
+extension, in load order, gives its file, its ID, its image, its `.bss`, the trampolines the loader built for its
+hooks, 52 bytes a hook, and the loader's block, which holds all three, with the block's address. `where=cache` says
+the block was taken before Apple's read-ahead cache took its 256 KiB blocks, so it comes out of the cache's share
+of the heap: the cache gets a block fewer, or the same count with less left over (see
+[Album Art's costs](../extensions/album-art/README.md#what-it-costs)). `where=heap` would say it was taken after.
+The loader places nothing in fast RAM.
+
+Each sample adds `rainbos_heap`, the heap RainbOS holds: the core's counted blocks, every extension's block, and
+what every extension holds through the API's `alloc`. Then, as now/most since boot, `core_heap`, the core's own
+blocks, the loader's file buffers and the 36,864-byte buffer that moves the earlier boots' logs, all given back at
+boot; `ext.<id>`, what each extension holds through `alloc`; and `other`, only once a call to `alloc` came from
+outside every extension's image. The counts are of the bytes asked for: each block also costs Apple's block header
+and the core's 8-byte tag, so `rainbos_heap` is a little under what RainbOS adds to `used`. Memory an extension
+takes with Apple's allocator directly is not counted; none of the project's extensions does. With every MVP
+extension loaded and Album Artists' list opened, `core/test_ext_memory.py` reads about 100 KB of RainbOS's heap out
+of 26.1 MB used: about 87 KB of blocks, 44,728 bytes of them Album Art's, and Album Artists' tables, 12,308. A line may be up to 512 bytes, up from 260, so a
+sample has room for about a dozen extensions; a longer line is cut at 511.
 
 Format 2 added the `disk` and `cache request` lines and `cache_blocks`, the blocks the read-ahead cache holds, 0
 until the parse driver fills it after the import. On flash the request reads `32 blocks`. `ms` is time since reset. `write_errors` counts failed writes of the report and `last_error` is the last
@@ -399,12 +426,21 @@ site first runs. With Menu and Play held, nothing loads. The loader lists `Rainb
 calls (`0xa3790`, `0xa2970`, `0xa2a90`) and loads each `.rbx` file in the order they come.
 
 **Loading one.** The container comes from a volume any computer can write, so the loader trusts none of it. It
-refuses a container whose API major differs from the core's or whose minor is newer; whose header gives more than
-64 hooks, an image or `.bss` over 1 MiB, more relocations than the image has words, or an entry point outside the
-image; that is shorter than its header says; that has a relocation or a handler outside the image, or two hooks
-at one site; and where any hook's site does not hold the expected instruction. **Two extensions on one site:** the
-first to load keeps it, and the loader refuses the second with `is taken by` and the first one's name. A refused
-extension changes nothing. Otherwise it allocates one heap
+refuses a container for one reason from a fixed list, which `load.txt` gives before the detail:
+
+- `damaged`: a file it can't open or that is not a container; a header giving more than 64 hooks, an image or
+  `.bss` over 1 MiB, more relocations than the image has words, or an entry point outside the image; a file shorter
+  than its header says; a relocation or a handler outside the image, or two hooks at one site.
+- `api`: an API major other than the core's, or a newer minor.
+- `duplicate`: an ID, the name in the header, that an extension already loaded has; the detail names its file.
+- `taken`: a hook site another extension holds, named by its file, or the core holds, `the core`: a site whose
+  word is a branch into the core's image. **Two extensions on one site:** the first to load keeps it.
+- `differs`: a hook site that holds another word than the one the container expects, such as a site one of the
+  core's fixes rewrote in place.
+- `memory`: no heap for the file or the block, or no room left in the core's tables of 64 hooks and 24
+  extensions.
+
+A refused extension changes nothing. Otherwise it allocates one heap
 block, copies the image, zeroes `.bss`, adds the block's address in the code alias to each relocated word, and
 builds a trampoline per hook. It calls `rainbos_init(api)`, then writes `b trampoline` over each site.
 
@@ -421,12 +457,15 @@ which rules out a split between data and instruction caches but not that. After 
 cache as Apple's flush at `0x6696c` does and then discards it, as Rockbox's `commit_discard_idcache` does, with
 interrupts off (`core_sync_code`). The emulator does not model the cache, so only the player can show this works.
 
-**The API, 1.3.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
+**The API, 1.4.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
 `register_function`, which gives a C function a global ID from `0x1000` up; `patch_word`, which replaces a
 word in Apple's image only if it holds what the caller expects; new in 1.1, `register_string` and
 `add_menu_item`; new in 1.2, `register_value` and `add_setting`, which are described under
-[Strings and menu items](#strings-and-menu-items); and new in 1.3, `open_list`, `redraw_row` and `close_list`,
-described under [Lists](#lists). A menu item whose action word is the tagged ID,
+[Strings and menu items](#strings-and-menu-items); new in 1.3, `open_list`, `redraw_row` and `close_list`,
+described under [Lists](#lists); and new in 1.4, `alloc` and `free`, which take and give back heap that the report
+counts against the extension, as [The report](#the-report) shows. `alloc` tells which extension called it by its
+return address, which lies in that extension's image; a block carries its owner in an 8-byte tag before it, so
+`free` needs no caller. Album Art borrows its PNG window this way and Album Artists its tables. A menu item whose action word is the tagged ID,
 `RAINBOS_TAG_ID(id)`, calls the function: the lookup hook builds a function object for it on each lookup with
 `0x12e894`, the constructor Apple's lookup uses for its own native functions, and Apple releases it as it releases
 its own. [`research/0035-menu-function`](../research/0035-menu-function/) measured that.
@@ -526,20 +565,24 @@ jump home from a nested list.
 only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; see [Earlier boots](#where-it-runs).
 
 ```text
-RainbOS 4G loader, API 1.3
-refuse BIG.RBX: its header gives sizes the loader does not accept
-refuse CUT.RBX: the file is shorter than its header says, 204 bytes
-load HELLO.RBX: API 1.3, 1 hook, 428 bytes at 0x11f2bbf8
+RainbOS 4G loader, API 1.4
+refuse BIG.RBX: damaged: its header gives sizes the loader does not accept
+refuse CUT.RBX: damaged: the file is shorter than its header says, 488 bytes
+load HELLO.RBX: API 1.4, 1 hook, 428 bytes at 0x11f2bbf8
 hello: the About screen's version reads RainbOS
 hello: Music ends with Hello
 hook about_version at 0x766c4
-refuse HELLO2.RBX: about_version at 0x766c4 is taken by HELLO.RBX
-refuse API2.RBX: built for API 2.3, the core has 1.3
+refuse HELLO2.RBX: duplicate: hello is loaded from HELLO.RBX
+refuse API2.RBX: api: built for API 2.4, the core has 1.4
+refuse NEWER.RBX: api: built for API 1.5, the core has 1.4
+refuse OTHER.RBX: taken: about_version at 0x766c4 is taken by HELLO.RBX
+refuse CORESITE.RBX: taken: resource_exit at 0x755d8 is taken by the core
 menu 0x25ee: 1 of 1 item added, 9 items
 ```
 
-A site that holds something other than the expected instruction gives
-`refuse <name>: <site> at <address> holds <word>, not <word>`.
+A refusal reads `refuse <name>: <reason>: <detail>`, the reason one of those under [Loading one](#extensions). A
+site that holds something other than the expected instruction gives
+`refuse <name>: differs: <site> at <address> holds <word>, not <word>`.
 
 With Menu and Play held, the second line is `safe boot: held, no extensions loaded`. Without the folder it is
 `no RainbOS\ext folder` and the error. Names are as the directory lists them: FAT short names come back in

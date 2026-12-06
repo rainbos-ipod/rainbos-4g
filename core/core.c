@@ -146,12 +146,23 @@ _Static_assert(LIST_FIRST_ID == FIRST_EXT_ID + MAX_FUNCTIONS, "list IDs follow t
 #define MAX_IMAGE_BYTES 0x100000
 #define MAX_BSS_BYTES 0x100000
 #define MAX_HOOKS 64
+#define RBX_NAME_BYTES 20
+/* Loaded extensions the report keeps figures for, and the owners of counted heap: each extension, the core, and
+ * anything api_alloc could not tie to an extension. */
+#define MAX_EXTENSIONS 24
+#define OWNER_CORE MAX_EXTENSIONS
+#define OWNER_OTHER (MAX_EXTENSIONS + 1)
+#define N_OWNERS (MAX_EXTENSIONS + 2)
+/* The first word of a counted block: this tag over its owner, then the bytes asked for. */
+#define ALLOC_TAG 0x52424100u
+#define ALLOC_HEADER 8
 #define LOG_BYTES 4096
 /* Apple's readdir takes a length in UTF-16 characters and writes UTF-8, up to three bytes a character. */
 #define NAME_CHARS 64
 #define NAME_BYTES (3 * NAME_CHARS + 1)
 
-#define LINE 260
+/* A sample carries each extension's heap, so a line has room for about a dozen. */
+#define LINE 512
 #define REPORT_BYTES (LINE * 72)
 /* Sample every 10 s for the first minute, then every minute. */
 #define TICK_MS 10000
@@ -164,7 +175,7 @@ _Static_assert(LIST_FIRST_ID == FIRST_EXT_ID + MAX_FUNCTIONS, "list IDs follow t
 
 /* Initialised data is reloaded with the image at every boot; .bss is not, so the first hook zeroes it. */
 __attribute__((section(".data"))) static u32 bss_ready = 0;
-extern u8 __bss_start[], __bss_end[];
+extern u8 __bss_start[], __bss_end[], __image_start[], __image_end[];
 
 static struct {
     u32 booted;
@@ -176,6 +187,7 @@ static struct {
     u32 task_sp;
     u32 len;
     u32 header_len;
+    u32 last_start;
     u32 dirty;
     u32 write_errors;
     int last_error;
@@ -212,10 +224,18 @@ static struct {
     u32 words[1 + MAX_MENU_ITEMS * ITEM_WORDS];
 } edited_menus[MAX_EDITED_MENUS];
 static u32 menus_ready;
-/* Every site an extension has hooked, and which extension hooked it. */
+/* Every extension loaded: its file, its ID, where its block is and what the block holds. */
 static struct {
-    u32 address;
-    char owner[NAME_BYTES];
+    char file[NAME_BYTES];
+    char id[RBX_NAME_BYTES + 1];
+    u32 base, image, bss, trampolines, block, block_bytes, before_cache;
+} exts[MAX_EXTENSIONS];
+static u32 n_exts;
+/* The heap each owner holds through counted_alloc, and the most it has held. */
+static u32 held[N_OWNERS], peak[N_OWNERS];
+/* Every site an extension has hooked, and the extension that hooked it, an index into exts. */
+static struct {
+    u32 address, ext;
 } hooked[MAX_HOOKS];
 static u32 n_hooked;
 static char load_log[LOG_BYTES];
@@ -297,18 +317,21 @@ static void put_kv(const char *key, u32 v)
     put_char(' ');
 }
 
-/* Ends the line and adds it to the report, padded to a fixed width so that a line can be replaced in place. Once
- * the report is full, each new sample replaces the last one. */
-static void end_line(int pad)
+/* Ends the line and adds it to the report. Lines are as long as their text, so a write carries no padding. Once
+ * the report has no room for a line of LINE bytes, each new sample replaces the last one, which began where there
+ * was that room. */
+static void end_line(void)
 {
     if (line_len > LINE - 1)
         line_len = LINE - 1;
-    if (pad)
-        while (line_len < LINE - 1)
-            line[line_len++] = ' ';
     line[line_len++] = '\n';
-    if (state.len + line_len > REPORT_BYTES)
-        state.len = state.len - LINE >= state.header_len ? state.len - LINE : state.header_len;
+    if (state.len + LINE > REPORT_BYTES && state.last_start >= state.header_len)
+        state.len = state.last_start;
+    if (state.len + line_len > REPORT_BYTES) {
+        line_len = 0;
+        return;
+    }
+    state.last_start = state.len;
     for (u32 i = 0; i < line_len; i++)
         report[state.len++] = line[i];
     line_len = 0;
@@ -391,6 +414,36 @@ static u32 cache_blocks(void)
     return ram_word(owner) && ram_word(got) ? REG32(got) : 0;
 }
 
+static void put_held(u32 owner)
+{
+    put_dec(held[owner]);
+    put_char('/');
+    put_dec(peak[owner]);
+    put_char(' ');
+}
+
+/* The heap RainbOS holds: the core's counted blocks, the extensions' loader blocks and what each extension holds
+ * through the API, as held/most. */
+static void put_rainbos_heap(void)
+{
+    u32 total = held[OWNER_CORE] + held[OWNER_OTHER];
+    for (u32 i = 0; i < n_exts; i++)
+        total += exts[i].block_bytes + held[i];
+    put_kv("rainbos_heap=", total);
+    put("core_heap=");
+    put_held(OWNER_CORE);
+    for (u32 i = 0; i < n_exts; i++) {
+        put("ext.");
+        put(exts[i].id);
+        put_char('=');
+        put_held(i);
+    }
+    if (peak[OWNER_OTHER]) {
+        put("other=");
+        put_held(OWNER_OTHER);
+    }
+}
+
 static void sample(const char *event)
 {
     u32 blocks, sum, largest;
@@ -412,6 +465,7 @@ static void sample(const char *event)
         put_char('-');
     put_dec(state.last_error < 0 ? -(u32)state.last_error : (u32)state.last_error);
     put_char(' ');
+    put_rainbos_heap();
     u32 n_regions = REG32(HEAP_REGIONS);
     put_kv("regions=", n_regions);
     for (u32 i = 0; i < n_regions && i < 3; i++) {
@@ -420,7 +474,7 @@ static void sample(const char *event)
         put_hex(REG32(REGION_TABLE + 8 * i + 4));
         put_char(' ');
     }
-    end_line(1);
+    end_line();
 }
 
 static void write_report(void)
@@ -453,7 +507,7 @@ static void read_hello(void)
     if (fd < 0) {
         put("open error ");
         put_dec(-fd);
-        end_line(0);
+        end_line();
         return;
     }
     int n = apple_read(fd, buf, sizeof buf);
@@ -461,7 +515,7 @@ static void read_hello(void)
     if (n < 0) {
         put("read error ");
         put_dec(-n);
-        end_line(0);
+        end_line();
         return;
     }
     put_dec(n);
@@ -469,7 +523,7 @@ static void read_hello(void)
     for (int i = 0; i < n && i < 48; i++)
         put_char(buf[i] >= 0x20 && buf[i] < 0x7f ? buf[i] : '.');
     put_char('"');
-    end_line(0);
+    end_line();
 }
 
 static u32 stack_here(void)
@@ -571,13 +625,13 @@ static void size_cache(void)
         put(firmware);
         put("\"");
     }
-    end_line(0);
+    end_line();
     put("cache request: ");
     if (kind == DISK_FLASH && FLASH_RESIZE && api_patch_word(CACHE_REQUEST, CACHE_REQUEST_APPLE, CACHE_REQUEST_FLASH) == 0)
         put("32 blocks");
     else
         put("128 blocks, Apple's");
-    end_line(0);
+    end_line();
 }
 
 static void boot(void)
@@ -586,16 +640,16 @@ static void boot(void)
     state.booted = 1;
     state.safe_boot = (buttons & SAFE_BOOT_COMBO) == SAFE_BOOT_COMBO;
     state.task_sp = stack_here();
-    put("RainbOS 4G core heap report, format 2");
-    end_line(0);
+    put("RainbOS 4G core heap report, format 3");
+    end_line();
     put(state.safe_boot ? "safe boot: held" : "safe boot: not held");
     put(" (buttons ");
     put_hex(buttons);
     put(", Menu+Play, read at parse)");
-    end_line(0);
+    end_line();
     put("iram 0x4000601c: ");
     put_hex(REG32(IRAM_601C));
-    end_line(0);
+    end_line();
     put("power: ");
     put(external_power() ? "external" : "battery");
     put(" (gpio c ");
@@ -603,7 +657,7 @@ static void boot(void)
     put(", d ");
     put_hex(REG32(GPIOD_INPUT));
     put(")");
-    end_line(0);
+    end_line();
     size_cache();
     read_hello();
     state.header_len = state.len;
@@ -735,10 +789,13 @@ static int api_add_setting(unsigned after, u32 action, unsigned label, unsigned 
     return value ? add_item(SETTINGS_MENU, after, action, label, value) : -1;
 }
 
+static void *api_alloc(u32 bytes);
+static void counted_free(void *block);
+
 static const struct rainbos_api api = {
     RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
     api_register_string, api_add_menu_item, api_register_value, api_add_setting,
-    list_open, list_redraw, list_close,
+    list_open, list_redraw, list_close, api_alloc, counted_free,
 };
 
 /* Formats v at p, for log lines written outside the boot task, which must not share `line`. */
@@ -782,6 +839,58 @@ static u32 irq_off(void)
 }
 
 static void irq_restore(u32 cpsr) { __asm__ volatile("msr cpsr_c, %0" ::"r"(cpsr) : "memory"); }
+
+/* Allocates from Apple's heap and counts the bytes against owner. Any task may call it, so the counts change with
+ * interrupts off. */
+static void *counted_alloc(u32 owner, u32 bytes)
+{
+    if (bytes > 0x7fffff00u)
+        return 0;
+    u32 *block = apple_alloc(bytes + ALLOC_HEADER, 2);
+    if (!block)
+        return 0;
+    block[0] = ALLOC_TAG | owner;
+    block[1] = bytes;
+    u32 cpsr = irq_off();
+    held[owner] += bytes;
+    if (held[owner] > peak[owner])
+        peak[owner] = held[owner];
+    irq_restore(cpsr);
+    return block + 2;
+}
+
+/* Gives a counted block back. A block without the tag did not come from counted_alloc: it goes back to Apple's
+ * allocator as it is, uncounted. */
+static void counted_free(void *p)
+{
+    if (!p)
+        return;
+    u32 *block = (u32 *)p - 2, owner = block[0] - ALLOC_TAG;
+    if ((block[0] & ~0xffu) != ALLOC_TAG || owner >= N_OWNERS) {
+        apple_free(p);
+        return;
+    }
+    u32 cpsr = irq_off();
+    held[owner] -= block[1] <= held[owner] ? block[1] : held[owner];
+    irq_restore(cpsr);
+    block[0] = 0;
+    apple_free(block);
+}
+
+/* The extension whose image holds code address `at`, or OWNER_OTHER. */
+static u32 owner_at(u32 at)
+{
+    for (u32 i = 0; i < n_exts; i++)
+        if (at - exts[i].base < exts[i].image)
+            return i;
+    return OWNER_OTHER;
+}
+
+/* The API's alloc: the caller's return address says which extension asked. */
+__attribute__((noinline)) static void *api_alloc(u32 bytes)
+{
+    return counted_alloc(owner_at(ALIAS(__builtin_return_address(0))), bytes);
+}
 
 /* Builds slot's menu from Apple's `stock` with every edit for it, each after the first item with its `after`
  * action, and logs the outcome. A menu whose items are not the shape the edits expect, or that would grow past
@@ -921,18 +1030,24 @@ static void put_site(const struct rbx_hook *h)
     put_hex(h->address);
 }
 
-static void refuse(const char *name, const char *why)
+/* Starts a refusal's log line with its reason, one of a fixed list: damaged, api, duplicate, taken, differs or
+ * memory. The detail follows. */
+static void refuse(const char *name, const char *reason)
 {
     put("refuse ");
     put(name);
     put(": ");
-    put(why);
+    put(reason);
+    put(": ");
 }
 
-static void free_block(void *block)
+/* Whether word, at site, is a branch, with or without link, into the core's image: a site the core holds. */
+static int core_branch(u32 site, u32 word)
 {
-    if (block)
-        apple_free(block);
+    if ((word & 0xfe000000u) != 0xea000000u)
+        return 0;
+    u32 target = site + 8 + ((u32)((int)(word << 8) >> 6));
+    return target >= (u32)__image_start && target < (u32)__image_end;
 }
 
 static int in_image(u32 offset, u32 image)
@@ -975,8 +1090,21 @@ static const char *owner_of(u32 address)
 {
     for (u32 i = 0; i < n_hooked; i++)
         if (hooked[i].address == address)
-            return hooked[i].owner;
+            return exts[hooked[i].ext].file;
     return 0;
+}
+
+/* The extension already loaded with this ID, or -1. */
+static int loaded_id(const char *id)
+{
+    for (u32 i = 0; i < n_exts; i++) {
+        u32 c = 0;
+        while (c < RBX_NAME_BYTES && exts[i].id[c] == id[c] && id[c])
+            c++;
+        if (c == RBX_NAME_BYTES || exts[i].id[c] == id[c])
+            return (int)i;
+    }
+    return -1;
 }
 
 /* Loads one container: checks its header, its tables, its API version, and that every hook site is free and holds
@@ -997,39 +1125,73 @@ static void load_extension(const char *name)
 
     int fd = apple_open(apple_current_volume(), path, OPEN_READ);
     if (fd < 0) {
-        refuse(name, "open error ");
+        refuse(name, "damaged");
+        put("open error ");
         put_dec(-fd);
         end_log();
         return;
     }
     if (apple_read(fd, &h, sizeof h) != (int)sizeof h || h.magic != RBX_MAGIC) {
         apple_close(fd);
-        refuse(name, "not a RainbOS extension");
+        refuse(name, "damaged");
+        put("not a RainbOS extension");
         end_log();
         return;
     }
     if (h.major != RAINBOS_API_MAJOR || h.minor > RAINBOS_API_MINOR) {
         apple_close(fd);
-        refuse(name, "built for API ");
+        refuse(name, "api");
+        put("built for API ");
         put_version(h.major, h.minor);
         put(", the core has ");
         put_version(RAINBOS_API_MAJOR, RAINBOS_API_MINOR);
         end_log();
         return;
     }
-    if (!sane_header(&h) || h.n_hooks > MAX_HOOKS - n_hooked) {
+    if (!sane_header(&h)) {
         apple_close(fd);
-        refuse(name, "its header gives sizes the loader does not accept");
+        refuse(name, "damaged");
+        put("its header gives sizes the loader does not accept");
+        end_log();
+        return;
+    }
+    char id[RBX_NAME_BYTES + 1];
+    memcpy(id, h.name, RBX_NAME_BYTES);
+    id[RBX_NAME_BYTES] = 0;
+    int twin = loaded_id(id);
+    if (twin >= 0) {
+        apple_close(fd);
+        refuse(name, "duplicate");
+        put(id);
+        put(" is loaded from ");
+        put(exts[twin].file);
+        end_log();
+        return;
+    }
+    if (h.n_hooks > MAX_HOOKS - n_hooked || n_exts == MAX_EXTENSIONS) {
+        apple_close(fd);
+        refuse(name, "memory");
+        if (n_exts == MAX_EXTENSIONS) {
+            put("the core's table of ");
+            put_dec(MAX_EXTENSIONS);
+            put(" extensions is full");
+        } else {
+            put_dec(h.n_hooks);
+            put(" hooks, and the core's table has ");
+            put_dec(MAX_HOOKS - n_hooked);
+            put(" left");
+        }
         end_log();
         return;
     }
     u32 rest = h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4 + h.image;
-    u8 *file = apple_alloc(rest, 2);
+    u8 *file = counted_alloc(OWNER_CORE, rest);
     int got = file ? apple_read(fd, file, rest) : 0;
     apple_close(fd);
     if (got != (int)rest) {
-        free_block(file);
-        refuse(name, file ? "the file is shorter than its header says, " : "out of memory for ");
+        counted_free(file);
+        refuse(name, file ? "damaged" : "memory");
+        put(file ? "the file is shorter than its header says, " : "out of memory for ");
         put_dec(rest + (file ? sizeof h : 0));
         put(" bytes");
         end_log();
@@ -1038,22 +1200,23 @@ static void load_extension(const char *name)
     const struct rbx_hook *hooks = (const struct rbx_hook *)file;
     const u32 *relocs = (const u32 *)(file + h.n_hooks * RBX_HOOK_BYTES);
     const u8 *image = file + h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4;
-    refuse(name, "");
+    refuse(name, "damaged");
     if (bad_tables(&h, hooks, relocs)) {
         end_log();
-        apple_free(file);
+        counted_free(file);
         return;
     }
     line_len = 0;
     for (u32 i = 0; i < h.n_hooks; i++) {
         const char *owner = owner_of(hooks[i].address);
         u32 now = *WORD_AT(hooks[i].address);
-        if (owner || now != hooks[i].expect) {
-            refuse(name, "");
+        int core = !owner && now != hooks[i].expect && core_branch(hooks[i].address, now);
+        if (owner || core || now != hooks[i].expect) {
+            refuse(name, owner || core ? "taken" : "differs");
             put_site(&hooks[i]);
-            if (owner) {
+            if (owner || core) {
                 put(" is taken by ");
-                put(owner);
+                put(owner ? owner : "the core");
             } else {
                 put(" holds ");
                 put_hex(now);
@@ -1061,7 +1224,7 @@ static void load_extension(const char *name)
                 put_hex(hooks[i].expect);
             }
             end_log();
-            apple_free(file);
+            counted_free(file);
             return;
         }
     }
@@ -1070,8 +1233,9 @@ static void load_extension(const char *name)
     u32 bytes = h.image + h.bss + h.n_hooks * tramp_words * 4;
     u8 *block = apple_alloc(bytes, 2);
     if (!block) {
-        apple_free(file);
-        refuse(name, "out of memory for ");
+        counted_free(file);
+        refuse(name, "memory");
+        put("out of memory for ");
         put_dec(bytes);
         put(" bytes");
         end_log();
@@ -1102,21 +1266,33 @@ static void load_extension(const char *name)
     put_hex((u32)block);
     end_log();
 
+    u32 me = n_exts;
+    for (u32 c = 0; c < NAME_BYTES; c++)
+        if (!(exts[me].file[c] = name[c]))
+            break;
+    memcpy(exts[me].id, id, sizeof id);
+    exts[me].base = base;
+    exts[me].image = h.image;
+    exts[me].bss = h.bss;
+    exts[me].trampolines = bytes - h.image - h.bss;
+    exts[me].block = (u32)block;
+    exts[me].block_bytes = bytes;
+    exts[me].before_cache = !cache_blocks();
+    n_exts = me + 1;
+
     core_sync_code();
     ((void (*)(const struct rainbos_api *))(base + h.init))(&api);
     for (u32 i = 0; i < h.n_hooks; i++) {
         u32 site = hooks[i].address, tramp = ALIAS(tramps + i * tramp_words);
         *WORD_AT(site) = 0xea000000 | (((tramp - (site + 8)) >> 2) & 0xffffff);
         hooked[n_hooked].address = site;
-        for (u32 c = 0; c < NAME_BYTES; c++)
-            if (!(hooked[n_hooked].owner[c] = name[c]))
-                break;
+        hooked[n_hooked].ext = me;
         n_hooked++;
         put("hook ");
         put_site(&hooks[i]);
         end_log();
     }
-    apple_free(file);
+    counted_free(file);
     core_sync_code();
 }
 
@@ -1160,6 +1336,40 @@ static void load_extensions(void)
     apple_closedir(dir);
 }
 
+/* The report's lines on where RainbOS's code and data are: the core's, outside the heap, and each loaded
+ * extension's block. A block taken before Apple's read-ahead cache took its blocks comes out of the cache's share
+ * of the heap. Part of the header, so a full report keeps them. */
+static void report_memory(void)
+{
+    put("core: image=");
+    put_dec((u32)(__image_end - __image_start));
+    put(" bss=");
+    put_dec((u32)(__bss_end - __bss_start));
+    put(" at=");
+    put_hex((u32)__image_start);
+    put(" where=static, after Apple's image, outside the heap");
+    end_line();
+    for (u32 i = 0; i < n_exts; i++) {
+        put("ext ");
+        put(exts[i].file);
+        put(": id=");
+        put(exts[i].id);
+        put(" image=");
+        put_dec(exts[i].image);
+        put(" bss=");
+        put_dec(exts[i].bss);
+        put(" trampolines=");
+        put_dec(exts[i].trampolines);
+        put(" block=");
+        put_dec(exts[i].block_bytes);
+        put(" at=");
+        put_hex(exts[i].block);
+        put(exts[i].before_cache ? " where=cache" : " where=heap");
+        end_line();
+    }
+    state.header_len = state.len;
+}
+
 /* RainbOS\<stem><n>.txt, or RainbOS\<stem>.txt for 0. */
 static const char *kept_path(char *path, const char *stem, u32 n)
 {
@@ -1201,13 +1411,13 @@ static void keep_earlier_boots(void)
     char from[24], to[24];
     if (external_power())
         return;
-    char *buf = apple_alloc(REPORT_BYTES, 2);
+    char *buf = counted_alloc(OWNER_CORE, REPORT_BYTES);
     if (!buf)
         return;
     for (u32 s = 0; s < 2; s++)
         for (u32 n = KEPT_BOOTS; n > 0; n--)
             copy_file(kept_path(from, stems[s], n - 1), kept_path(to, stems[s], n), buf, REPORT_BYTES);
-    apple_free(buf);
+    counted_free(buf);
 }
 
 /* The database parse driver starts: the volume is mounted. Runs once a boot, though the driver runs again after
@@ -1223,6 +1433,7 @@ void core_boot(u32 driver)
         api_log("eq: fast RAM at 0x40000434 does not hold the core's filter passes; the EQ runs them from SDRAM");
     load_extensions();
     menus_ready = 1;
+    report_memory();
     sample("boot");
     keep_earlier_boots();
     write_report();
