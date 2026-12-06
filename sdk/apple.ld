@@ -31,14 +31,17 @@ apple_find_global    = 0x94bd0;  /* (scope, tagged ID, &slot): slot holds nil fi
 apple_call           = 0x12e068; /* (scope, [function + 0x34], nargs, argv, &result) runs a script function */
 
 /* Natives of the screen controller G[0x99d], the list G[0x99e] and the browse object G[0x9ad], called with their
- * C object as this. Keys are a group and a code: (3, 0x6e) is Menu and (3, 0x6f) a click on a row. Handlers are
- * tagged function IDs. */
+ * C object as this. Keys are a phase and a code, the RAINBOS_KEY_ names in rainbos.h: (3, 0x6e) is releasing Menu
+ * and (3, 0x6f) releasing Select, a click on a row. Handlers are tagged function IDs. The installer repository's
+ * docs/research/list-key-codes.md has the table. */
 apple_title_save     = 0x1ba10;  /* (controller, element) */
 apple_title          = 0x1b848;  /* (controller, element, string ID, provider) sets the next screen's title */
-apple_clear_key      = 0x1b9e0;  /* (controller, group, code) */
+apple_clear_key      = 0x1b9e0;  /* (controller, phase, code): saves the key's handler for that phase on the screen
+                                    showing, which gets it back when Menu returns to that screen */
 apple_on_key         = 0x1b964;  /* (controller, group, code, handler) */
 apple_on_enter       = 0x1b924;  /* (controller, handler) */
-apple_on_return      = 0x1ba9c;  /* (controller, handler) */
+apple_on_return      = 0x1ba9c;  /* (controller, handler): runs when the next screen is pushed over the screen
+                                    showing, before that screen's on-enter; Apple's 0x79e restores Play's keys */
 apple_list_header    = 0x1bad8;  /* (list, view) shows the header view above a list */
 apple_artists_count  = 0xe0498;  /* (browse): member 0xfc, sets the Artists list's row count from its table */
 apple_browse_mode    = 0xe2dac;  /* (browse, 1): the browse object's member 0xfb, as Artists' on-enter calls it */

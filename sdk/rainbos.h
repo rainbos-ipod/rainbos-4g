@@ -34,8 +34,20 @@ typedef unsigned (*rainbos_value)(void);
 #define RAINBOS_SETTING_CONTRAST 0x27b3
 #define RAINBOS_SETTING_CLICKER 0x27e0
 
-/* API 1.3. A list an extension shows on Apple's list screen, as Artists shows its list: a title, rows of text with
- * Apple's arrow, Select and Menu. The core keeps the pointer while the list is open. */
+/* Keys, for Apple's key natives in apple.ld: a phase and the code of a click wheel button. Releasing a held button
+ * sends RAINBOS_KEY_UP too, after RAINBOS_KEY_HOLD, so a hold handler rebinds the release when it must not act. */
+#define RAINBOS_KEY_DOWN 0
+#define RAINBOS_KEY_REPEAT 1
+#define RAINBOS_KEY_HOLD 2
+#define RAINBOS_KEY_UP 3
+#define RAINBOS_KEY_PLAY 0x10
+#define RAINBOS_KEY_PREVIOUS 0x59
+#define RAINBOS_KEY_NEXT 0x5a
+#define RAINBOS_KEY_MENU 0x6e
+#define RAINBOS_KEY_SELECT 0x6f
+
+/* API 1.3. A list an extension shows on one of Apple's list screens, as Artists shows its list: a title, rows of text
+ * with Apple's arrow, Select and Menu. The core keeps the pointer while the list is open. */
 struct rainbos_list {
     /* The title's string ID, from register_string or register_value. */
     unsigned title;
@@ -78,14 +90,15 @@ struct rainbos_api {
      * action; Apple then redraws the row, so the new value shows. Call it from rainbos_init. Returns 0, or -1 and
      * logs when the core's table is full. */
     int (*add_setting)(unsigned after, rainbos_u32 action, unsigned label, unsigned value);
-    /* API 1.3. Opens a list over the screen showing, from a menu item's action or from a hook on a key's path, such
-     * as site_hold_add: Apple pushes the list's screen when the action or the key's handler returns. A list opened
-     * while another is open takes its place. Menu goes back to the screen it opened over. Returns 0, or -1 when
-     * Apple's screen objects are not there. Not on an Artists list, whose screen the list uses. */
+    /* API 1.3. Opens a list over the screen showing, from a menu item's action, from a hook on a key's path, such
+     * as site_hold_add, or from the open list's choose: Apple pushes the list's screen when the action or the key's
+     * handler returns. A list opened from the open list goes over it, up to 8 deep, and Menu comes back to that list
+     * with its rows and highlight; a list opened from elsewhere closes the open ones. Menu goes back to the screen
+     * it opened over. Returns 0, or -1 when Apple's screen objects are not there or the lists are 8 deep. */
     int (*open_list)(const struct rainbos_list *list);
     /* API 1.3. Asks for a row's text again and redraws it, with the highlight where it is. */
     void (*redraw_row)(unsigned row);
-    /* API 1.3. Closes the open list as Menu does. */
+    /* API 1.3. Closes the open list as Menu does: the list it opened from, if any, shows again. */
     void (*close_list)(void);
 };
 

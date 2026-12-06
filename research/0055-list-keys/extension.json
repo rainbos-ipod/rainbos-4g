@@ -1,0 +1,9 @@
+{
+  "name": "list-keys",
+  "sources": ["keys.c"],
+  "hooks": [
+    {"site": "k_seen", "handler": "on_seen"},
+    {"site": "k_action", "handler": "on_action"},
+    {"site": "k_push", "handler": "on_push"}
+  ]
+}
