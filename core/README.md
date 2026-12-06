@@ -11,7 +11,9 @@ adds extension strings and menu items, and
 [ticket 0046](../../rainbow-ipod-installer/issues/features/0046-how-a-setting-shows-and-changes-its-value.md)
 Settings items that show a value.
 [Ticket 0083](../../rainbow-ipod-installer/issues/features/0083-album-shuffle-in-the-emulator.md) fixes two
-shuffle bugs. The core does seven things.
+shuffle bugs, and
+[ticket 0069](../../rainbow-ipod-installer/issues/features/0069-eq-fix-in-the-emulator.md) stops Apple's EQ
+presets clipping. The core does eight things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -45,6 +47,10 @@ shuffle bugs. The core does seven things.
   end; the seed now becomes 1 to `0x40000000` and the state marks itself seeded. Shuffle Songs and Albums play as
   on stock. The findings are in
   [album-shuffle.md](../../rainbow-ipod-installer/docs/research/album-shuffle.md).
+- **EQ pre-cut.** Apple's EQ filters each sample in 32 bits and clamps it back to 16 bits with no pre-cut, so a
+  preset that boosts clips loud music at its boost: R & B adds +7.4 dB near 100 Hz. As Apple's EQ loader fills
+  the EQ block, [`eq.c`](eq.c) lowers the preset's software stages by their peak gain. See [The EQ
+  pre-cut](#the-eq-pre-cut).
 
 ## Build and test
 
@@ -53,9 +59,10 @@ S=~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
 python3 core/build.py --stock $S
 python3 core/build_ext.py --stock $S extensions/hello
 python3 core/test_e2e.py
+python3 core/test_eq.py
 ```
 
-`build.py` compiles `core.c` and `hooks.S` with Apple's clang for the ARM7TDMI in ARM state, links them with
+`build.py` compiles `core.c`, `eq.c` and `hooks.S` with Apple's clang for the ARM7TDMI in ARM state, links them with
 `ld.lld` at `0x356f20`, right after Apple's image, and writes `build/core/rainbos-core.json`, a patch for the
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
@@ -94,6 +101,14 @@ cache: 17.5 MB free at the menus, a 12-hour audiobook playing for 150 s, and Shu
 passed in the emulator and are skipped while `FLASH_RESIZE` is off. The run takes about 5 s, or five minutes with
 them.
 
+`test_eq.py` boots stock 3.1.1 and the core on 5-track `testlib` disks whose songs are 100 Hz, 1 kHz and 10 kHz
+sines at -6 dBFS, chooses a row of Settings > EQ, plays the first song and records 3 s of the I2S output with
+rainbow-emu's `record` (rainbow-emu `00e3a7c` or later). It checks that R & B clips the 100 Hz song on stock and not
+with the core; that with EQ off the core plays every song sample for sample as stock does; and that under every
+preset nothing clips and the level at each tone is the gain Apple's records give, lowered by the preset's software
+peak. It computes those gains from the stock binary's table and checks them against the gains ticket 0048
+measured. It runs 73 emulator runs, one per processor at a time, in about 80 s.
+
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
 that matters. The results are in the installer repository's
 [heap research](../../rainbow-ipod-installer/docs/research/heap-at-run-time.md).
@@ -119,6 +134,7 @@ replaces the first instruction of the global lookup's not-found exit with `b`, a
 | `0x7cdec` | `ldr r4, [r5, #0x20]` | the interface task's event loop receives an event, several times a second | `core_event` |
 | `0x94b7c` | `mov r1, #0x80000001` | the script engine looks up a global ID it does not know | `core_function_object` |
 | `0x755d8` | `ldr r0, [sp, #4]` | Apple's resource lookup, `0x75584`, is about to return what it found, from any task | `core_resource` |
+| `0x1059bc` | `mov r0, #1` | Apple's EQ loader, `0x105884`, on the COP, has filled the EQ block and is about to mark it ready | `core_eq_precut` |
 
 The first three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
 first version wrote from the watchdog task, which wakes every 10 s; there each open took seconds and each write
@@ -135,6 +151,43 @@ the core copies `heap3.txt` to `heap4.txt`, `heap2.txt` to `heap3.txt`, `heap1.t
 the last boot's logs, and the four boots before this one survive. A missed try at disk mode boots the menus and
 would otherwise replace the logs of the session before it: on the player in ticket 0035, a few such tries left a
 report that stopped at its first tick and a `load.txt` with no `chosen` lines.
+
+## The EQ pre-cut
+
+Ticket 0048's [audio path findings](../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md) give the
+path. A preset is up to five filter numbers into a table of 55 records of 40 bytes, at data `0x10392e74` on the
+4G, its address in the RAM word `0x1041b5b8` and its count in `0x103925d8`. Each record is a Q24 biquad, `b0 b1 b2
+a1 a2` at 44.1 kHz then at 48 kHz, or a WM8975 bass or treble value. At each play start the loader `0x105884`, on
+the COP, copies each record into the EQ block at IRAM `0x40000f54`, with `a1` and `a2` negated, flags each stage
+that is a software biquad, and marks the block ready. The CPU then runs each slot through the flagged stages in
+32 bits and clamps the result to 16 bits at `0x40000598`.
+
+`core_eq_precut` runs in the loader just before it marks the block ready. For each rate set it sweeps the
+cascade of flagged stages from DC to half the rate, 24 steps an octave from 20 Hz, and takes the peak power gain.
+If the peak is above 0 dB it scales `b0`, `b1` and `b2` of the first flagged stage by the inverse of the peak
+amplitude, and 1/64 (0.14 dB) more for a peak between steps. A steady tone at full scale then stays inside the
+clamp at every frequency; a transient can still overshoot slightly, and the clamp stays as the backstop. The shape
+of the preset is unchanged and its level drops by its peak, up to 7.5 dB for R & B. Presets that only cut, and
+presets made only of codec records, are left exactly as Apple made them. With EQ off the loader skips the block,
+so the hook never runs and the output is stock's sample for sample. The sweep costs about half a million
+instructions on the COP per software stage at each play start, about 6 ms at 80 MHz (an estimate from the
+code, not measured).
+
+What it does not cover:
+
+- **The codec's bass and treble.** Twenty of the 22 presets also set the WM8975's tone controls, which may clip inside the
+  codec. The emulator does not model the codec, so that is left to the player test, ticket 0070. A codec boost
+  could be paired with a cut of the DAC's digital volume, registers `0x0a` and `0x0b`.
+- **Loudness.** The pre-cut lowers the level of boosting presets. Turning the headphone gain up by the same amount
+  would restore it, until the top of the volume range.
+
+**Extension records.** The sweep reads the EQ block, not Apple's table, so it covers whatever records the loader
+copies. A custom EQ (ticket 0073) that copies the 55 records to its own RAM, appends its own from 55 up, raises the
+count at `0x103925d8` and points `0x1041b5b8` at its copy, gets the pre-cut with no further work, as long as its
+presets reach the samples through the loader: command `0x1f` through `0x11b694`, or `0x14a55c` on the COP. Its
+records follow Apple's form, Q24 with `a1` and `a2` not negated, and the core reads them from the block after the
+loader negates them. An extension that writes coefficients into the block itself bypasses the loader and the
+pre-cut, and has to cut its own gain.
 
 ## The report
 

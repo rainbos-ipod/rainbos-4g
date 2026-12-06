@@ -3,7 +3,7 @@
 
     python3 core/build.py [--stock Firmware-4.3.1.1] [--out build/core]
 
-Compiles core.c and hooks.S for the ARM7TDMI in ARM state with Apple's clang, links them at 0x356f20 with
+Compiles core.c, eq.c and hooks.S for the ARM7TDMI in ARM state with Apple's clang, links them at 0x356f20 with
 ld.lld against the symbol file sdk/apple.ld, refuses any instruction the ARM7TDMI cannot run, and writes
 `rainbos-core.json`: the linked core appended to osos, and a `bl` or `b` into it at each hook site. Each hook
 site's write carries the SHA-256 of the stock instruction it replaces, which the installer checks before writing.
@@ -38,6 +38,7 @@ HOOKS = [
     (0x07CDEC, 0xE5954020, "hook_event", "bl"),   # ldr r4, [r5, #0x20]: the interface task's event loop
     (0x094B7C, 0xE3A01360, "hook_lookup", "b"),   # mov r1, #0x80000001: the global lookup's not-found exit
     (0x0755D8, 0xE59D0004, "hook_resource", "bl"),  # ldr r0, [sp, #4]: the resource lookup's exit
+    (0x1059BC, 0xE3A00001, "hook_eq_precut", "bl"),  # mov r0, #1: the EQ loader, before it marks the block ready
 ]
 
 
@@ -172,11 +173,12 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     run(["clang", *CFLAGS, "-I", SDK, "-c", HERE / "core.c", "-o", out / "core.o"])
+    run(["clang", *CFLAGS, "-c", HERE / "eq.c", "-o", out / "eq.o"])
     run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "hooks.S", "-o", out / "hooks.o"])
     elf = out / "core.elf"
     run(["ld.lld", "-T", HERE / "core.ld", "-L", SDK, "--gc-sections", "-Map", out / "core.map",
          "-e", "hook_boot", *(f"--undefined={stub}" for _, _, stub, _ in HOOKS), "-o", elf,
-         out / "hooks.o", out / "core.o"])
+         out / "hooks.o", out / "core.o", out / "eq.o"])
     syms = symbols(elf)
     check_instructions(elf, syms)
 
@@ -222,7 +224,8 @@ def main():
         "name": "RainbOS core M2",
         "description": "Safe-boot check, heap report in RainbOS\\heap.txt, the extension loader, which loads "
                        "RainbOS\\ext\\*.rbx and logs to RainbOS\\load.txt, extension strings and menu items, "
-                       "and two shuffle fixes (tickets 0033, 0035, 0054 and 0083).",
+                       "two shuffle fixes, and an EQ pre-cut that stops the presets clipping "
+                       "(tickets 0033, 0035, 0054, 0083 and 0069).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,
     }
