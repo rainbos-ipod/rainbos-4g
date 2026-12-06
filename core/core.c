@@ -77,6 +77,15 @@ extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displace
 /* GPIO C2 is low on FireWire power, GPIO D3 high on USB power, as Rockbox reads them on the 4G. */
 #define GPIOC_INPUT 0x6000d038
 #define GPIOD_INPUT 0x6000d03c
+/* Device enable, bit 25 the IDE controller. Apple's disk power switch 0x10ef6c sets it as it powers the disk on and
+ * clears it as it powers the disk off, a few seconds after the last access: during playback once the read-ahead
+ * cache has filled. */
+#define DEV_EN 0x6000600c
+#define DEV_IDE 0x02000000
+/* The I2S controller's configuration, bit 29 its transmit FIFO: Apple sets it when a song starts and keeps it set
+ * through pauses and track changes, until a few seconds after playback ends. */
+#define IIS_CONFIG 0x70002800
+#define IIS_TX_ON 0x20000000
 
 static const char HELLO_PATH[] = "RainbOS\\hello.txt";
 static const char REPORT_PATH[] = "RainbOS\\heap.txt";
@@ -160,6 +169,7 @@ static struct {
     u32 ticks;
     u32 countdown;
     u32 last_tick_ms;
+    u32 write_due;
     u32 task_sp;
     u32 len;
     u32 header_len;
@@ -317,6 +327,14 @@ static u32 uptime_ms(void)
             ms += 1u << b;
         }
     return state.wraps * 4294967u + ms;
+}
+
+/* Whether a write would power the disk on during playback. An open while the disk is off makes Apple's file layer
+ * power it on and wait for it in the interface task: on a hard disk a spin-up of a second or two, with keys and the
+ * music tick waiting, and a spin-up every minute of playback. */
+static int write_would_wake_disk_in_playback(void)
+{
+    return !(REG32(DEV_EN) & DEV_IDE) && (REG32(IIS_CONFIG) & IIS_TX_ON);
 }
 
 static int external_power(void)
@@ -1222,7 +1240,8 @@ void core_import(void)
     sample("import");
 }
 
-/* Every event the interface task receives. Samples and writes every TICK_MS, only from the task whose stack the
+/* Every event the interface task receives. Samples every TICK_MS and writes then, or during playback with the disk
+ * off at the first event after that finds the disk on or the music stopped. Only from the task whose stack the
  * parse driver ran on: without that reference there is no way to tell this task from another, so if the parse
  * driver never ran, nothing is written. */
 void core_event(void)
@@ -1234,14 +1253,20 @@ void core_event(void)
     if (sp > state.task_sp + SAME_TASK_BYTES || sp + SAME_TASK_BYTES < state.task_sp)
         return;
     u32 now = uptime_ms();
-    if (now - state.last_tick_ms < TICK_MS)
-        return;
-    state.last_tick_ms = now;
-    state.ticks++;
-    if (state.ticks <= TICKS_EARLY || ++state.countdown == TICKS_LATER) {
-        state.countdown = 0;
-        sample("tick");
+    if (now - state.last_tick_ms >= TICK_MS) {
+        state.last_tick_ms = now;
+        state.ticks++;
+        if (state.ticks <= TICKS_EARLY || ++state.countdown == TICKS_LATER) {
+            state.countdown = 0;
+            sample("tick");
+        }
+        state.write_due = 1;
     }
+    /* During playback with the disk off, the write waits for the first event that finds the disk on or the music
+     * stopped. */
+    if (!state.write_due || write_would_wake_disk_in_playback())
+        return;
+    state.write_due = 0;
     write_report();
     write_load_log();
 }

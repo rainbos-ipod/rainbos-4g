@@ -45,7 +45,8 @@ extensions. The core does eleven things.
 - **Heap report.** It writes `RainbOS\heap.txt`: free heap (`0x103ca088`), used bytes, the allocation count, a
   walk of the free list, the read-ahead cache's blocks, and the region table at `0x103cdca0`. Its header names
   the disk and the cache request. It samples when the parse driver starts, when the
-  importer exits, and every 10 s for the first minute, then every minute.
+  importer exits, and every 10 s for the first minute, then every minute. It writes a sample as it takes it, or,
+  during playback with the disk powered off, once the disk is on again or the music has stopped.
 - **Shuffle fixes.** Two of the bugs iPodFirm's Shuffle Fixes names, fixed by rewriting Apple's instructions in
   place, in `SHUFFLE_FIXES` in `build.py`. Bug 3: the album shuffle's inner loop, 14 words at `0x4b884`, picked
   each song's swap partner from the start of the whole list instead of from the album, so in the mode that
@@ -122,6 +123,12 @@ The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after 
 run checked by eye, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
 and testlib; `paths.py` finds them and names the variables that override each path. A run takes about 10 s.
 
+`test_report.py` boots the core on battery on eight 2-second WAV tones, plays them from Songs and presses Play at the
+press that brings the 20 s tick, then again a second later. It checks that every track plays, that the pause and
+the resume are honoured, that the sample taken at the press is written with no error, that once Apple powers the
+disk off no report powers it on while the music plays, and that a sample taken meanwhile is written after it. It
+takes about 40 s.
+
 `test_memory.py` boots rainbow-emu with `--disk-kind flash` and with the default hard disk on 100 tracks, and checks
 that the report names each disk and that the cache keeps Apple's 95 blocks. Three more tests check a 32-block flash
 cache: 17.5 MB free at the menus, a 12-hour audiobook playing for 150 s, and Shuffle Songs on 30,000 tracks. They
@@ -182,8 +189,18 @@ failed with -13, so the file layer belongs to the interface task. `core_event` d
 and nothing from any task whose stack is more than 64 KiB from the one `core_boot` ran on.
 
 The core writes nothing on external power, GPIO C2 low for FireWire or D3 high for USB, because a host may have
-the volume mounted then. Apple's open with mode 2 creates or truncates the file. Every write rewrites the whole
-report, whose lines have a fixed width; once the report is full, each new sample replaces the last line.
+the volume mounted then. Nor does it write during playback while the disk is powered off:
+bit 25 of the device enable register `0x6000600c` clear, which Apple's disk power switch `0x10ef6c` does once the
+read-ahead cache has filled, and bit 29 of the I2S configuration `0x70002800` set, which Apple keeps from a song's
+start through pauses and track changes until a few seconds after playback ends. An open then would make Apple's
+file layer power the disk on and wait for it in the interface task: on a hard disk a spin-up of a second or two
+with keys and the music tick waiting, every minute of playback. Samples are still taken then, as ticket 0033 asks,
+and stay in the report until the first event that finds the disk on again, as Apple powers it to refill the
+cache, or the music stopped. At the menus the core writes as before, since without it nothing would write the
+report there once the disk is off; such a write still powers the disk on, with keys waiting meanwhile.
+
+Apple's open with mode 2 creates or truncates the file. Every write rewrites the whole report, whose lines have a
+fixed width; once the report is full, each new sample replaces the last line.
 
 **Earlier boots.** Each boot rewrites `heap.txt` and `load.txt` at the parse driver. Before it does, on battery,
 the core copies `heap3.txt` to `heap4.txt`, `heap2.txt` to `heap3.txt`, `heap1.txt` to `heap2.txt` and
