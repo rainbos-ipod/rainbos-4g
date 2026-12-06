@@ -141,7 +141,7 @@ class UsbInEmulator(unittest.TestCase):
     def test_every_extension_loads(self):
         for ext in EXTENSIONS:
             with self.subTest(ext.name):
-                self.assertRegex(self.loads["all"], rf"(?i)load {ext.name}\.rbx: API")
+                self.assertRegex(self.loads["all"], rf"(?i)load {ext.name}\.rbx version [\d.]+: API")
         self.assertNotIn(".RBX", self.loads["core"])
 
     def test_stock_enumerates_as_a_mass_storage_device_and_shows_do_not_disconnect(self):

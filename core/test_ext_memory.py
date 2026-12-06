@@ -15,6 +15,7 @@ Needs what core/test_e2e.py needs, found the same way by core/paths.py. Everythi
 build/ext-memory.
 """
 
+import json
 import re
 import shutil
 import struct
@@ -106,7 +107,8 @@ class ExtensionMemoryInEmulator(unittest.TestCase):
         self.assertNotIn("refuse ", load)
         major, minor = api_version()
         for name in MVP:
-            self.assertRegex(load, rf"(?im)^load {name}\.rbx: API {major}\.{minor}, ")
+            version = json.loads((REPO / "extensions" / name / "extension.json").read_text())["version"]
+            self.assertRegex(load, rf"(?im)^load {name}\.rbx version {re.escape(version)}: API {major}\.{minor}, ")
 
     def test_the_report_is_format_3_and_gives_the_core_s_image_and_bss(self):
         report = self.report()
@@ -155,7 +157,8 @@ class ExtensionMemoryInEmulator(unittest.TestCase):
                 # The loader's file buffers, and after the boot sample the move of the earlier boots' logs, are
                 # given back at boot.
                 self.assertEqual(core_now, 0)
-                self.assertGreaterEqual(core_most, len(self.containers["album-art"]) - 0x30 if x["event"] == "boot"
+                # The buffer holds a container less its header and its version trailer.
+                self.assertGreaterEqual(core_most, len(self.containers["album-art"]) - 0x30 - 8 if x["event"] == "boot"
                                         else REPORT_BYTES)
                 self.assertNotIn("other", x, "every counted block is tied to an extension or the core")
 

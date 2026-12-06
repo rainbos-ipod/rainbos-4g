@@ -141,6 +141,8 @@ _Static_assert(LIST_FIRST_ID == FIRST_EXT_ID + MAX_FUNCTIONS, "list IDs follow t
 
 /* The container core/build_ext.py writes. */
 #define RBX_MAGIC 0x31584252u
+/* "RBXV": the optional trailer after the image that carries the extension's version. */
+#define RBX_VERSION_MAGIC 0x56584252u
 #define RBX_HEADER_BYTES 0x30
 #define RBX_HOOK_BYTES 36
 #define RBX_SITE_NAME 24
@@ -1061,6 +1063,12 @@ struct rbx_header {
     char name[20];
 };
 
+/* The version trailer. A container built before versions has none, and loads as before. */
+struct rbx_version {
+    u32 magic;
+    u16 major, minor;
+};
+
 struct rbx_hook {
     char site[RBX_SITE_NAME];
     u32 address, expect, handler;
@@ -1233,6 +1241,9 @@ static void load_extension(const char *name)
     u32 rest = h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4 + h.image;
     u8 *file = counted_alloc(OWNER_CORE, rest);
     int got = file ? apple_read(fd, file, rest) : 0;
+    struct rbx_version version = {0};
+    if (got != (int)rest || apple_read(fd, &version, sizeof version) != (int)sizeof version)
+        version.magic = 0;
     apple_close(fd);
     if (got != (int)rest) {
         counted_free(file);
@@ -1302,6 +1313,10 @@ static void load_extension(const char *name)
     }
     put("load ");
     put(name);
+    if (version.magic == RBX_VERSION_MAGIC) {
+        put(" version ");
+        put_version(version.major, version.minor);
+    }
     put(": API ");
     put_version(h.major, h.minor);
     put(", ");

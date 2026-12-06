@@ -22,8 +22,10 @@ loader can check it. It writes `<name>.rbx`:
     0x30  hooks, 36 bytes each: site name (24 bytes, NUL-padded), site address, expected instruction, handler offset
     then  relocations, a u32 image offset each: the loader adds the image's address to the word there
     then  the image
+    then  the version trailer, when extension.json has a `version`: magic "RBXV", u16 major, u16 minor
 
-All numbers are little-endian. The container holds one Apple instruction per hook, so it is a build product:
+All numbers are little-endian. The trailer comes after everything the header counts, so a loader that predates it
+ignores it, and a container built before it, with no trailer, has no version: older than any version. The container holds one Apple instruction per hook, so it is a build product:
 never commit one.
 """
 
@@ -40,6 +42,7 @@ sys.path.insert(0, str(HERE))
 from build import CFLAGS, REPO, SDK, STOCK_IMAGE_AT, STOCK_IMAGE_LEN, STOCK_SHA256, check_instructions, run, symbols  # noqa: E402
 
 MAGIC = b"RBX1"
+VERSION_MAGIC = b"RBXV"
 HEADER_BYTES = 0x30
 HOOK_BYTES = 36
 SITE_NAME_BYTES = 24
@@ -68,6 +71,24 @@ def api_version():
     major = int(re.search(r"#define RAINBOS_API_MAJOR (\d+)", text).group(1))
     minor = int(re.search(r"#define RAINBOS_API_MINOR (\d+)", text).group(1))
     return major, minor
+
+
+def parse_version(text):
+    """An extension's version, "major.minor", as two numbers; None when it isn't one."""
+    m = re.fullmatch(r"(\d+)\.(\d+)", text) if isinstance(text, str) else None
+    if not m or int(m.group(1)) > 0xFFFF or int(m.group(2)) > 0xFFFF:
+        return None
+    return int(m.group(1)), int(m.group(2))
+
+
+def version_trailer(manifest):
+    """The bytes that carry extension.json's version in the container, or none when it has no version."""
+    if "version" not in manifest:
+        return b""
+    version = parse_version(manifest["version"])
+    if version is None:
+        sys.exit(f"{manifest['name']}: version is {manifest['version']!r}, not major.minor such as \"1.0\"")
+    return VERSION_MAGIC + struct.pack("<HH", *version)
 
 
 def sites():
@@ -125,6 +146,7 @@ def main():
     name = manifest["name"]
     if len(name.encode()) >= NAME_BYTES:
         sys.exit(f"the name {name!r} is longer than {NAME_BYTES - 1} bytes")
+    trailer = version_trailer(manifest)
 
     raw = a.stock.read_bytes()
     if hashlib.sha256(raw).hexdigest() != STOCK_SHA256:
@@ -171,10 +193,10 @@ def main():
     header = MAGIC + struct.pack("<HHIIIII20s", major, minor, len(image), bss, syms["rainbos_init"] - BASES[0],
                                  len(hooks) // HOOK_BYTES, len(relocs), name.encode())
     assert len(header) == HEADER_BYTES
-    container = header + hooks + b"".join(struct.pack("<I", r) for r in relocs) + image
+    container = header + hooks + b"".join(struct.pack("<I", r) for r in relocs) + image + trailer
     path = out / f"{name}.rbx"
     path.write_bytes(container)
-    print(f"{name}: {len(image)} bytes of image, {bss} of bss, {len(relocs)} relocations, "
+    print(f"{name}{' ' + manifest['version'] if trailer else ''}: {len(image)} bytes of image, {bss} of bss, {len(relocs)} relocations, "
           f"{len(hooks) // HOOK_BYTES} hooks; wrote {path}")
 
 

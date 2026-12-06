@@ -417,8 +417,11 @@ refused. It looks each hook's site up in the symbol file, reads the instruction 
 refuses one that depends on where it runs: a branch, or one that reads or stores `pc`. The container, `.rbx`, is
 a 48-byte header (magic `RBX1`, API major and minor, image and `.bss` sizes, the offset of `rainbos_init`, the
 hook and relocation counts, the name), then 36 bytes per hook (site name, address, expected instruction, handler
-offset), a word per relocation, and the image. Its full layout is in `build_ext.py`. It holds one Apple
-instruction per hook, so it is a build product and never committed.
+offset), a word per relocation, and the image. When `extension.json` has a `version`, `"major.minor"`, an 8-byte
+trailer follows the image: magic `RBXV` and the major and minor as 16-bit numbers. The header doesn't count it, so a
+loader from before versions ignores it, and a container from before versions, with no trailer, still loads and
+counts as older than any version. Its full layout is in `build_ext.py`. It holds one Apple instruction per hook, so
+it is a build product and never committed.
 
 **When it loads.** In `core_boot`, at the parse driver: the volume is mounted, and it runs in the interface task,
 the only task where Apple's file layer works. That is before the menus are drawn, so a hook is in place before its
@@ -586,7 +589,7 @@ only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; s
 RainbOS 4G loader, API 1.5
 refuse BIG.RBX: damaged: its header gives sizes the loader does not accept
 refuse CUT.RBX: damaged: the file is shorter than its header says, 488 bytes
-load HELLO.RBX: API 1.5, 1 hook, 428 bytes at 0x11f2bbf8
+load HELLO.RBX version 1.0: API 1.5, 1 hook, 428 bytes at 0x11f2bbf8
 hello: the About screen's version reads RainbOS
 hello: Music ends with Hello
 hook about_version at 0x766c4
@@ -598,7 +601,8 @@ refuse CORESITE.RBX: taken: resource_exit at 0x755d8 is taken by the core
 menu 0x25ee: 1 of 1 item added, 9 items
 ```
 
-A refusal reads `refuse <name>: <reason>: <detail>`, the reason one of those under [Loading one](#extensions). A
+A loaded extension reads `load <name> version <major.minor>: API ...`, or `load <name>: API ...` for a container
+built before versions. A refusal reads `refuse <name>: <reason>: <detail>`, the reason one of those under [Loading one](#extensions). A
 site that holds something other than the expected instruction gives
 `refuse <name>: differs: <site> at <address> holds <word>, not <word>`.
 

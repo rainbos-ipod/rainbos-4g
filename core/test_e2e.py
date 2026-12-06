@@ -15,7 +15,8 @@ disk, and the plain disk on USB power. Each run opens the About screen and saves
 RainbOS/heap.txt and RainbOS/load.txt back off each disk. A sixth run boots a disk holding hello and the
 research/0035-menu-function extension, chooses Music, Composers three times and runs on through two more ticks; a
 seventh boots the disk it saved and checks that heap1.txt and load1.txt keep that session's logs. An eighth boots a
-disk holding hello and Album Artists, which both add an item to Music through the core, goes to the end of Music
+disk holding Album Artists and a copy of hello built before extensions carried a version, which both add an item
+to Music through the core, goes to the end of Music
 and chooses hello's item; a ninth does the same with French chosen. A tenth boots a disk holding
 research/0046-setting-item, which adds an On/Off item to Settings, chooses the item once, and reads back the file
 it saves. Needs Apple's
@@ -30,6 +31,7 @@ Everything it writes goes under build/e2e.
 """
 
 import hashlib
+import json
 import re
 import shutil
 import struct
@@ -96,6 +98,7 @@ HOOK = 36
 FIRST_HOOK_ADDRESS_AT = HEADER + 24
 FIRST_HOOK_EXPECT_AT = HEADER + 28
 API = "{}\\.{}".format(*api_version())
+HELLO_VERSION = re.escape(json.loads((REPO / "extensions/hello/extension.json").read_text())["version"])
 # A site the core hooks: the resource lookup's exit, and the instruction stock holds there.
 CORE_SITE, CORE_SITE_STOCK = next((site, word) for site, word, stub, _ in HOOKS if stub == "hook_resource")
 # The About screen's Version row, rows 93 to 107 of the screen, as hello draws it: the SHA-256 of the pixels,
@@ -176,7 +179,9 @@ class CoreInEmulator(unittest.TestCase):
         struct.pack_into("<I", twice, HOOKS_AT, 2)
         huge = bytearray(hello)
         struct.pack_into("<I", huge, RELOCS_AT, 1 << 30)
-        containers = {"hello.rbx": hello, "hello2.rbx": hello, "api2.rbx": api2, "cut.rbx": hello[:len(hello) // 2],
+        # hello as built before extensions carried a version: no trailer after the image.
+        assert hello[-8:-4] == b"RBXV", "hello.rbx has no version trailer"
+        containers = {"oldhello.rbx": hello[:-8], "hello.rbx": hello, "hello2.rbx": hello, "api2.rbx": api2, "cut.rbx": hello[:len(hello) // 2],
                       "big.rbx": huge, "badsite.rbx": badsite, "twice.rbx": twice, "newer.rbx": newer,
                       "other.rbx": other, "coresite.rbx": coresite}
         for name, data in containers.items():
@@ -199,7 +204,7 @@ class CoreInEmulator(unittest.TestCase):
         disks = {"ext": ("big.rbx", "cut.rbx", "hello.rbx", "hello2.rbx", "api2.rbx", "newer.rbx", "other.rbx",
                          "coresite.rbx"),
                  "bad": ("badsite.rbx", "twice.rbx"), "menu": ("hello.rbx", "menu.rbx"),
-                 "items": ("album-artists.rbx", "hello.rbx"), "setting": ("setting.rbx",)}
+                 "items": ("album-artists.rbx", "oldhello.rbx"), "setting": ("setting.rbx",)}
         for d, names in disks.items():
             run(TESTLIB, "--tracks", 100, "--add", f"RainbOS/hello.txt={WORK / 'hello.txt'}",
                 *(a for n in names for a in ("--add", f"RainbOS/ext/{n}={WORK / n}")), "--out", WORK / f"lib100-{d}.img")
@@ -275,7 +280,8 @@ class CoreInEmulator(unittest.TestCase):
         self.assertIsNone(self.reports["usb"], self.reports["usb"])
 
     def test_the_extension_loads_and_the_about_screen_shows_rainbos(self):
-        self.assertRegex(self.load("ext"), rf"(?im)^load hello2?\.rbx: API {API}, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
+        self.assertRegex(self.load("ext"),
+                         rf"(?im)^load hello2?\.rbx version {HELLO_VERSION}: API {API}, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
         self.assertIn("hook about_version at 0x766c4", self.load("ext"))
         self.assertEqual(version_row(self.about("ext")), VERSION_ROW_RAINBOS)
 
@@ -295,14 +301,14 @@ class CoreInEmulator(unittest.TestCase):
 
     def test_a_second_copy_of_a_loaded_extension_is_refused_as_a_duplicate(self):
         load = self.load("ext")
-        first = re.search(r"(?im)^load (hello2?\.rbx):", load)
+        first = re.search(r"(?im)^load (hello2?\.rbx)\b", load)
         self.assertIsNotNone(first, load)
         second = "HELLO2.RBX" if first.group(1).upper() == "HELLO.RBX" else "HELLO.RBX"
         self.assertRegex(load, rf"(?im)^refuse {second}: duplicate: hello is loaded from {first.group(1)}$")
 
     def test_an_extension_hooking_a_site_another_extension_holds_is_refused_with_the_holder(self):
         load = self.load("ext")
-        first = re.search(r"(?im)^load (hello2?\.rbx):", load)
+        first = re.search(r"(?im)^load (hello2?\.rbx)\b", load)
         self.assertIsNotNone(first, load)
         self.assertRegex(load, rf"(?im)^refuse other\.rbx: taken: about_version at 0x766c4 is taken by {first.group(1)}$")
 
@@ -348,6 +354,12 @@ class CoreInEmulator(unittest.TestCase):
             self.assertIsNotNone(self.files["again", path], f"no RainbOS/{path}\n{self.logs['again']}")
         self.assertEqual(self.files["again", "load1.txt"], load)
         self.assertEqual(self.files["again", "heap1.txt"], report)
+
+    def test_the_load_log_gives_each_extensions_version_and_a_container_without_one_still_loads(self):
+        load = self.load("items")
+        version = re.escape(json.loads((REPO / "extensions/album-artists/extension.json").read_text())["version"])
+        self.assertRegex(load, rf"(?im)^load album-artists\.rbx version {version}: API {API}, ")
+        self.assertRegex(load, rf"(?im)^load oldhello\.rbx: API {API}, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
 
     def test_two_extensions_add_items_to_one_menu_through_the_core(self):
         load = self.load("items")
