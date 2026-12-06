@@ -7,6 +7,7 @@ Compiles core.c and hooks.S for the ARM7TDMI in ARM state with Apple's clang, li
 ld.lld against the symbol file sdk/apple.ld, refuses any instruction the ARM7TDMI cannot run, and writes
 `rainbos-core.json`: the linked core appended to osos, and a `bl` or `b` into it at each hook site. Each hook
 site's write carries the SHA-256 of the stock instruction it replaces, which the installer checks before writing.
+It also rewrites two shuffle bugs in place, each write carrying the SHA-256 of the stock bytes it replaces.
 With --stock, the build also checks those instructions against the stock binary itself.
 """
 
@@ -38,6 +39,63 @@ HOOKS = [
     (0x094B7C, 0xE3A01360, "hook_lookup", "b"),   # mov r1, #0x80000001: the global lookup's not-found exit
     (0x0755D8, 0xE59D0004, "hook_resource", "bl"),  # ldr r0, [sp, #4]: the resource lookup's exit
 ]
+
+
+# --- Shuffle fixes (ticket 0083) ---
+# Apple's shuffle bugs that iPodFirm's Shuffle Fixes names, rewritten in place in Apple's code, so they cost no code
+# space. Each entry: image offset, the SHA-256 of the stock bytes it replaces, and the new instructions, with
+# branches given as (mnemonic, target) and encoded here. The findings, with the runs that verified each fix, are in
+# the installer repository's docs/research/album-shuffle.md (ticket 0047).
+SHUFFLE_FIXES = [
+    # Bug 3: the album shuffle's inner loop, 0x4b884 to 0x4b8b8, swaps work[k] with work[j] where j counts from
+    # the album's start, so songs move between albums and some play twice while others never play. It now swaps
+    # with work[start + j]. The loop becomes a do-while, which frees the word for the add. r8 is start, sl the
+    # album's end, r7 k, r5 the work list; 0xa6e28 keeps r8.
+    (0x4B884, "88f29b30e0bafd5a869b1d21c4a0c964bb1449296b73723b3f77eadd6ec2d5c2", [
+        0xE1A0700A,          # mov r7, sl
+        0xE0470008,          # sub r0, r7, r8
+        0xE2800001,          # add r0, r0, #1
+        ("bl", 0xA6E28),     # j in 0 .. k - start
+        0xE0800008,          # add r0, r0, r8: j += start
+        0xE0852107,          # add r2, r5, r7, lsl #2
+        0xE0851100,          # add r1, r5, r0, lsl #2
+        0xE5923010,          # ldr r3, [r2, #0x10]
+        0xE5910010,          # ldr r0, [r1, #0x10]
+        0xE5813010,          # str r3, [r1, #0x10]
+        0xE5820010,          # str r0, [r2, #0x10]
+        0xE2477001,          # sub r7, r7, #1
+        0xE1570008,          # cmp r7, r8
+        ("bhi", 0x4B888),
+    ]),
+    # Bug 2: the random index, 0xa6e28, seeds its state once per boot with a read of the timer, and a seed of 0,
+    # 0x7fffffff or 0x80000001 stops the generator at 0x7fffffff, so every index is n, one past the end. The state
+    # itself now marks that it is seeded, at 0x10419d90, and the seed becomes 1 to 0x40000000. Stock kept a flag at
+    # 0x10419d94; r4 is 0x10419d8c.
+    (0xA6E34, "28753257bd08467cfeb70e2c16c05ec8b5beef18022698a46502f3b3968e3892", [
+        0xE5940004,          # ldr r0, [r4, #4]: the state
+        0xE3500000,          # cmp r0, #0
+        ("bne", 0xA6E50),
+        ("bl", 0x93F1C),     # the seed
+        0xE3C00103,          # bic r0, r0, #0xc0000000
+        0xE2800001,          # add r0, r0, #1
+        0xE5840004,          # str r0, [r4, #4]
+    ]),
+]
+
+
+BRANCH_OPCODES = {"bl": 0xEB, "bne": 0x1A, "bhi": 0x8A}
+
+
+def shuffle_fix_bytes(site, words):
+    out = b""
+    for i, w in enumerate(words):
+        if isinstance(w, tuple):
+            mnemonic, target = w
+            w = (BRANCH_OPCODES[mnemonic] << 24) | (branch(site + 4 * i, target, False) & 0xFFFFFF)
+        out += struct.pack("<I", w)
+    return out
+# --- end of shuffle fixes ---
+
 
 CFLAGS = [
     "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-mfloat-abi=soft", "-mno-unaligned-access",
@@ -153,13 +211,18 @@ def main():
             "data": struct.pack("<I", branch(site, syms[stub], how == "bl")).hex(),
             "expect_sha256": hashlib.sha256(old).hexdigest(),
         })
+    for site, stock_sha256, words in SHUFFLE_FIXES:
+        data = shuffle_fix_bytes(site, words)
+        if stock is not None and hashlib.sha256(stock[site:site + len(data)]).hexdigest() != stock_sha256:
+            sys.exit(f"the stock binary does not hold the shuffle code the fix at {site:#x} replaces")
+        writes.append({"image": "osos", "offset": f"{site:#x}", "data": data.hex(), "expect_sha256": stock_sha256})
 
     patch = {
         "format": 1,
         "name": "RainbOS core M2",
         "description": "Safe-boot check, heap report in RainbOS\\heap.txt, the extension loader, which loads "
-                       "RainbOS\\ext\\*.rbx and logs to RainbOS\\load.txt, and extension strings and menu items "
-                       "(tickets 0033, 0035 and 0054).",
+                       "RainbOS\\ext\\*.rbx and logs to RainbOS\\load.txt, extension strings and menu items, "
+                       "and two shuffle fixes (tickets 0033, 0035, 0054 and 0083).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,
     }

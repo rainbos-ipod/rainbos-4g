@@ -70,3 +70,6 @@ site_artist_choose   = 0xc55b0; /* choosing an Artists row checks it against the
 site_keep_artist     = 0x4e0c8; /* the browse keep test has read the track's artist to compare with the chosen
                                    artist at manager + 0x270: the text at [sp + 8], its length in units at
                                    [sp + 4]; r5 the manager, r4 the node */
+site_shuffle_albums  = 0xd0b30; /* starting a shuffled play list, 0xd0abc, about to load Albums, the settings' +0x92:
+                                   r3 already holds +0x93, the flag that also shuffles the songs within each
+                                   album, which the shuffle 0x4b5cc then gets; r0 the settings */

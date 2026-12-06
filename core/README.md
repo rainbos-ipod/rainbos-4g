@@ -9,7 +9,9 @@ tells flash from a hard disk and reports the read-ahead cache.
 [Ticket 0054](../../rainbow-ipod-installer/issues/initial-research/0054-a-string-and-menu-item-provider-for-extensions.md)
 adds extension strings and menu items, and
 [ticket 0046](../../rainbow-ipod-installer/issues/features/0046-how-a-setting-shows-and-changes-its-value.md)
-Settings items that show a value. The core does six things.
+Settings items that show a value.
+[Ticket 0083](../../rainbow-ipod-installer/issues/features/0083-album-shuffle-in-the-emulator.md) fixes two
+shuffle bugs. The core does seven things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -34,6 +36,15 @@ Settings items that show a value. The core does six things.
   walk of the free list, the read-ahead cache's blocks, and the region table at `0x103cdca0`. Its header names
   the disk and the cache request. It samples when the parse driver starts, when the
   importer exits, and every 10 s for the first minute, then every minute.
+- **Shuffle fixes.** Two of the bugs iPodFirm's Shuffle Fixes names, fixed by rewriting Apple's instructions in
+  place, in `SHUFFLE_FIXES` in `build.py`. Bug 3: the album shuffle's inner loop, 14 words at `0x4b884`, picked
+  each song's swap partner from the start of the whole list instead of from the album, so in the mode that
+  shuffles songs within albums some songs played twice and others never; Settings in 3.1.1 can't reach that mode,
+  but [Album Mix](../extensions/album-mix/) can. Bug 2: the random index, 7 words at `0xa6e34`, kept the timer's
+  seed as it read it, and a seed of 0, `0x7fffffff` or `0x80000001` stopped the generator on an index one past the
+  end; the seed now becomes 1 to `0x40000000` and the state marks itself seeded. Shuffle Songs and Albums play as
+  on stock. The findings are in
+  [album-shuffle.md](../../rainbow-ipod-installer/docs/research/album-shuffle.md).
 
 ## Build and test
 
@@ -48,7 +59,8 @@ python3 core/test_e2e.py
 `ld.lld` at `0x356f20`, right after Apple's image, and writes `build/core/rainbos-core.json`, a patch for the
 installer's `build` command. It refuses any instruction outside ARMv4T, Thumb code, and a hook whose replaced
 instruction differs from what its stub runs. Each hook write carries the SHA-256 of the stock instruction it
-replaces, so the patch holds no Apple bytes. `--stock` also checks the hook sites against the stock binary. The
+replaces, and each shuffle fix the SHA-256 of the stock bytes it rewrites, so the patch holds no Apple bytes.
+`--stock` also checks the hook sites and the shuffle fixes against the stock binary. The
 core is about 16 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
 `0x367800` on a player that still has Apple's layout.
 
