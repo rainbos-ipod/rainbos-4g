@@ -81,11 +81,16 @@ SETTINGS = "turn 14\nwait 500ms\npress select\nwait 1s\nturn {}\nwait 500ms\n"
 TO_MAIN = "press menu\nwait 1s\nturn -100\nwait 1s\n"
 ALBUMS = SETTINGS.format(10) + "press select\nwait 500ms\npress select\nwait 500ms\nscreenshot setting.png\n" + TO_MAIN
 REPEAT = SETTINGS.format(15) + "press select\nwait 500ms\npress select\nwait 500ms\nscreenshot setting.png\n" + TO_MAIN
+# Where the audio object stores a new playing entry, once each time another song starts. Each press waits for it:
+# at some timings, on Apple's firmware alone too, the player never opens a song's decoder and then takes up to a
+# second for each Previous or Next.
+PLAYING_STORE = 0xA9210
+STEP = f"run-until {PLAYING_STORE:#x}\nwait 1s\n"
 # Paused on Now Playing: p0, then Previous three times, p1 to p3, and Next three times, n1 to n3.
 STEPS = 3
 CHECKS = ("press play\nwait 1s\nscreenshot p0.png\n"
-          + "".join(f"press previous\nwait 1s\nscreenshot p{i}.png\n" for i in range(1, STEPS + 1))
-          + "".join(f"press next\nwait 1s\nscreenshot n{i}.png\n" for i in range(1, STEPS + 1)))
+          + "".join(f"press previous\n{STEP}screenshot p{i}.png\n" for i in range(1, STEPS + 1))
+          + "".join(f"press next\n{STEP}screenshot n{i}.png\n" for i in range(1, STEPS + 1)))
 # Songs' first song, paused at once, back to Songs; hold Select on the third song and choose Play Next, on the fourth
 # and choose Play Last (Options' second row); then the main menu's last row, Now Playing.
 OPEN, BACK, HOLD = "press select\nwait 2s\n", "press menu\nwait 2s\n", "hold select 1500ms\nwait 1s\n"
@@ -94,7 +99,7 @@ UP_NEXT = ("press select\nwait 1s\nturn 19\nwait 500ms\nprobe heap\npress select
            "press play\nwait 2s\n" + BACK + DEAD + "turn 10\nwait 500ms\n" + HOLD + OPEN + DEAD
            + "turn 5\nwait 500ms\n" + HOLD + "turn 5\nwait 300ms\n" + OPEN + DEAD
            + BACK + BACK + "turn 200\nwait 1s\n" + OPEN + "wait 1s\nscreenshot p0.png\n"
-           + "".join(f"press next\nwait 1s\nscreenshot n{i}.png\n" for i in range(1, STEPS + 1)))
+           + "".join(f"press next\n{STEP}screenshot n{i}.png\n" for i in range(1, STEPS + 1)))
 
 RUNS = {
     "shuffle1000": (1000, BOOT + SHUFFLE_SONGS + CHECKS),
