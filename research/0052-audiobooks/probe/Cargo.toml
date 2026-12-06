@@ -1,0 +1,12 @@
+[package]
+name = "probe0052"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rainbow-emu = { path = "../../../../rainbow-emu" }
+armv4t_emu = "*"
+
+[profile.release]
+debug = false
