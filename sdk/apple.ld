@@ -76,3 +76,20 @@ site_dsp_out         = 0x115c1c; /* the DSP chain 0x115b68 has run the EQ and th
 site_shuffle_albums  = 0xd0b30; /* starting a shuffled play list, 0xd0abc, about to load Albums, the settings' +0x92:
                                    r3 already holds +0x93, the flag that also shuffles the songs within each
                                    album, which the shuffle 0x4b5cc then gets; r0 the settings */
+
+/* Album art, ticket 0079. Files: seek's whence is -1 from the start, 0 from the current position, 1 from the end, as
+   Apple's own callers use it. Drawing: copybits takes its last four arguments on the stack. */
+apple_seek           = 0xa3588;  /* (fd, offset, whence) -> the new position, or a negative error */
+apple_copybits       = 0xd6f6c;  /* (src bitmap, dst bitmap, src rect, dst rect, colour, colour, mode, clip rect):
+                                    rects are {top, left, bottom, right}; a bitmap is {base, rowbytes, depth,
+                                    shift, top, left, bottom, right}; mode 0 copies. Pushes what it drew to the LCD
+                                    when the target is the screen */
+/* Now Playing. Its title, artist and album lines are text views whose string IDs, the halfword at view + 0x1c, are
+   0x3320, 0x3321 and 0x3322; a view's frame is {top, left, bottom, right} at view + 0x58 and its graphics context
+   at view + 0x68, with the bitmap at [gc + 0x1c] + 4 and the origin at gc + 0x2c (x) and gc + 0x30 (y). */
+site_np_string       = 0x7492c; /* Now Playing's string provider answers a lookup: r0 the provider, r1 the type, r2 the
+                                   ID. The playing track's artist is at provider + 0x428 and its album at + 0x628, a
+                                   halfword count of UTF-16 units (at most 255) and the units */
+site_view_draw       = 0x5cd58; /* a view is about to draw, before its frame is read for its clip: r0 the view, r1
+                                   what it shows (a text view's UTF-8 text), r2 the rectangle to redraw */
+site_text_drawn      = 0x5bac0; /* a text view has drawn its text: r4 the view */
