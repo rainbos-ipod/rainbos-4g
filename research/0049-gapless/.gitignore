@@ -1,0 +1,8 @@
+# Generated: disk images, test media, emulator runs and build output. Rebuild them with the README.
+img/
+runs/
+probe/target/
+stub/out/
+media/*.wav
+media/*.mp3
+__pycache__/
