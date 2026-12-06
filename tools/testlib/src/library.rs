@@ -99,6 +99,8 @@ pub struct Options {
     /// Give every other album's songs, the first, third and so on, an embedded front cover from
     /// [`cover::mp3`]; needs `audio` and no `tone_hz`.
     pub covers: bool,
+    /// How long every song's audio is, in seconds; 0 means 1.
+    pub seconds: u32,
 }
 
 pub struct Library {
@@ -172,12 +174,13 @@ pub fn build(opts: &Options) -> Library {
         })
         .collect();
 
+    let song_ms = opts.seconds.max(1) * 1000;
     let song_audio = match opts.tone_hz {
         Some(hz) => {
-            let t = wav::tone(hz, 1000, opts.tone_left_only);
+            let t = wav::tone(hz, song_ms, opts.tone_left_only);
             Some((t.bytes, t.length_ms))
         }
-        None => opts.audio.then(|| mp3::silent(1000)).map(|a| (a.bytes, a.length_ms)),
+        None => opts.audio.then(|| mp3::silent(song_ms)).map(|a| (a.bytes, a.length_ms)),
     };
     let wav = opts.tone_hz.is_some();
     let (bitrate_kbps, sample_rate, ext) =
