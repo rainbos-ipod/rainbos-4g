@@ -12,6 +12,7 @@ fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc
 [profile.test]
 opt-level = 3
 
-# An independent PNG decoder, to check the covers --covers embeds.
+# Independent PNG and JPEG decoders, to check the covers --covers embeds and the JPEGs jpeg.rs writes.
 [dev-dependencies]
 png = "0.17"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }

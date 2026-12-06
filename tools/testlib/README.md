@@ -20,6 +20,8 @@ target/release/testlib m4b --hours 28 --rate 44100 --channels 2 --out B28H44S.m4
 target/release/testlib --tracks 100 --add RainbOS/hello.txt=hello.txt --out core.img
 target/release/testlib cat after.img RainbOS/heap.txt
 target/release/testlib export covers.img volume/
+target/release/testlib jpeg --side 1400 --noise 16 --restart 8 --out c1400.jpg
+target/release/testlib --tracks 100 --audio --late-cover c1400.jpg --late-cover-m4a c1400.jpg --out late.img
 ```
 
 `--add` puts any file on the volume at a path, creating its folders. `cat` prints a file from a disk image's
@@ -84,6 +86,23 @@ with covers. The album-art extension's test uses it.
 songs and at the end of the Rainbow Test playlist. Every other track, name and file is as it is without the option,
 so an image with it holds the same library plus one album synced since: what a tool that read the library before
 the sync, such as the installer's album art converter, has not seen. The album-art extension's test uses it.
+
+`--late-cover <file>` adds another two-song album by "Rainbow Test Late" each time it is given, "Late Cover 1",
+"Late Cover 2" and so on, whose MP3s embed the picture file, JPEG or PNG, as the front cover in an ID3v2.3 `APIC`
+frame typed by its first bytes. `--late-cover-m4a <file>` does the same with MP4 songs that hold the picture in
+`moov/udta/meta/ilst/covr/data` and nothing else: they have no track and no audio and do not play, and the database
+still calls them MP3s. Their songs open the Rainbow Test playlist, in the order given, so a test reaches them
+first; without them the playlist is as before. Update Album Art's test uses them.
+
+`jpeg` writes a generated picture as a JPEG, written from ITU-T T.81 in `src/jpeg.rs`: a gradient, a dark disc, a
+light square, a band of colours and stripes, `--side` wide and `--height` high. It is YCbCr at 4:2:0 by default,
+`--sampling 444` or `grey` otherwise, quality 80 with the example tables of Annex K, baseline with one interleaved
+scan, `--separate-scans` for one scan a component, or `--progressive` for spectral selection: a DC scan, then one
+scan of the rest for each component. `--restart <n>` puts a restart marker every n MCUs, and `--noise <n>` adds grain
+of up to n levels to each pixel from a fixed seed, which makes the file as large as a photograph's: a 300-pixel
+cover with `--noise 48` is 40 KB and a 1,400-pixel one with `--noise 16` 453 KB, close to ticket 0050's 42 KB and
+460 KB. The image crate's decoder reads every kind back to the picture, in the crate's tests, except one scan a
+component, which it gets wrong and macOS's decoder reads.
 
 `--audiobooks` adds 21 long `.m4b` files of silent AAC-LC, built bit by bit: 4, 12, 14, 26 and 28 hours, each at
 44.1 and 22.05 kHz, mono and stereo, plus a 4-hour stereo file with a version 1 `mdhd`. The media timescale is the

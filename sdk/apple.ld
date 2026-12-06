@@ -108,6 +108,10 @@ site_np_string       = 0x7492c; /* Now Playing's string provider answers a looku
 site_view_draw       = 0x5cd58; /* a view is about to draw, before its frame is read for its clip: r0 the view, r1
                                    what it shows (a text view's UTF-8 text), r2 the rectangle to redraw */
 site_text_drawn      = 0x5bac0; /* a text view has drawn its text: r4 the view */
+/* Update Album Art, ticket 0089. The event loop 0x7cdc4 runs in more than one task; the core's own hook is on the
+   instruction before. */
+site_event           = 0x7cdf0; /* a task's event loop has received an event, the event at sp + 24 and its
+                                   handler table in r4, before it dispatches; cmp r4, #0 */
 
 /* Gapless playback, ticket 0077, on the findings of ticket 0049 (docs/research/gapless-between-tracks.md). The
    engine runs on the COP; its object holds the output queue at + 0x2e80 and, from + 0x1000, the command byte at

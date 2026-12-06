@@ -84,10 +84,19 @@ pub fn png(side: usize, px: &[u8]) -> Vec<u8> {
     out
 }
 
-/// An ID3v2.3 tag holding `picture`, a PNG, as the front cover.
+/// The MIME type of a picture file, from its first bytes: JPEG, or else PNG.
+fn mime(picture: &[u8]) -> &'static [u8] {
+    if picture.starts_with(&[0xff, 0xd8]) {
+        b"image/jpeg\0"
+    } else {
+        b"image/png\0"
+    }
+}
+
+/// An ID3v2.3 tag holding `picture`, a PNG or a JPEG, as the front cover.
 pub fn id3_tag(picture: &[u8]) -> Vec<u8> {
     let mut body = vec![0u8]; // Latin-1 text
-    body.extend_from_slice(b"image/png\0");
+    body.extend_from_slice(mime(picture));
     body.push(3); // front cover
     body.extend_from_slice(b"\0"); // no description
     body.extend_from_slice(picture);
@@ -106,5 +115,40 @@ pub fn id3_tag(picture: &[u8]) -> Vec<u8> {
 pub fn mp3(album: usize, audio: &[u8]) -> Vec<u8> {
     let mut f = id3_tag(&png(SIDE, &pixels(album)));
     f.extend_from_slice(audio);
+    f
+}
+
+/// An MP3 of `audio` whose tag holds `picture`, a picture file of any kind, as the front cover.
+pub fn mp3_with(picture: &[u8], audio: &[u8]) -> Vec<u8> {
+    let mut f = id3_tag(picture);
+    f.extend_from_slice(audio);
+    f
+}
+
+fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+    v.extend_from_slice(kind);
+    v.extend_from_slice(body);
+    v
+}
+
+/// An MP4 file shaped as iTunes stores a cover in an AAC song: `ftyp`, then `moov/udta/meta/ilst/covr/data`
+/// holding `picture`, typed 13 for JPEG or 14 for PNG. It has no track and no audio, so it does not play; it is
+/// for readers of the cover.
+pub fn m4a(picture: &[u8]) -> Vec<u8> {
+    let kind: u32 = if picture.starts_with(&[0xff, 0xd8]) { 13 } else { 14 };
+    let mut data = kind.to_be_bytes().to_vec();
+    data.extend_from_slice(&0u32.to_be_bytes());
+    data.extend_from_slice(picture);
+    let ilst = atom(b"ilst", &atom(b"covr", &atom(b"data", &data)));
+    let mut hdlr = vec![0u8; 8];
+    hdlr.extend_from_slice(b"mdirappl");
+    hdlr.extend_from_slice(&[0u8; 9]);
+    let mut meta = vec![0u8; 4];
+    meta.extend(atom(b"hdlr", &hdlr));
+    meta.extend(ilst);
+    let mut f = atom(b"ftyp", b"M4A \0\0\0\0M4A mp42isom");
+    f.extend(atom(b"moov", &atom(b"udta", &atom(b"meta", &meta))));
+    f.extend(atom(b"mdat", &[]));
     f
 }

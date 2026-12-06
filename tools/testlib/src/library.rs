@@ -19,8 +19,19 @@ pub const BOOK_ARTIST: &str = "Rainbow Test Books";
 pub const BOOK_ALBUM: &str = "Audiobook Tests";
 pub const LATE_ARTIST: &str = "Rainbow Test Late";
 pub const LATE_ALBUM: &str = "Late Arrivals";
-/// The songs of the late album.
+/// The songs of the late album, and of each late album with a cover.
 pub const LATE_SONGS: usize = 2;
+/// Late albums with a cover are named this and their number, from 1.
+pub const LATE_COVER_ALBUM: &str = "Late Cover";
+
+/// An album synced after a tool read the library, whose songs carry a picture.
+#[derive(Clone, Debug)]
+pub struct LateCover {
+    /// The picture file, JPEG or PNG, as embedded.
+    pub picture: Vec<u8>,
+    /// Songs as MP4 files with the picture in `covr` and no audio, rather than MP3s with it in `APIC`.
+    pub m4a: bool,
+}
 
 const SYLLABLES: [&str; 36] = [
     "ka", "lo", "ren", "mi", "sa", "tor", "vel", "an", "bri", "dun", "el", "fa", "gor", "hal", "is", "jun", "kel",
@@ -109,6 +120,10 @@ pub struct Options {
     /// the end of the Rainbow Test playlist, leaving every other track as it is without it: an album synced after a
     /// tool read the library.
     pub late_album: bool,
+    /// Add an album of [`LATE_SONGS`] songs by [`LATE_ARTIST`] for each, named [`LATE_COVER_ALBUM`] and its
+    /// number, after the others, each song embedding the picture. Their songs open the Rainbow Test playlist, in
+    /// order, so a test reaches them first.
+    pub late_covers: Vec<LateCover>,
 }
 
 pub struct Library {
@@ -268,6 +283,7 @@ pub fn build(opts: &Options) -> Library {
     }
 
     let mut late = Vec::new();
+    let mut late_first = Vec::new();
     if opts.late_album {
         for t in 0..LATE_SONGS {
             let index = tracks.len();
@@ -300,6 +316,41 @@ pub fn build(opts: &Options) -> Library {
                 media: Media::Song,
                 wav,
                 cover: None,
+            });
+        }
+    }
+
+    for (n, lc) in opts.late_covers.iter().enumerate() {
+        let audio = song_audio.as_ref().map(|(bytes, _)| bytes.as_slice()).unwrap_or(&[]);
+        cover_files.push(if lc.m4a { cover::m4a(&lc.picture) } else { cover::mp3_with(&lc.picture, audio) });
+        let file = cover_files.len() - 1;
+        for t in 0..LATE_SONGS {
+            let index = tracks.len();
+            late_first.push(100 + index as u32);
+            tracks.push(Track {
+                id: 100 + index as u32,
+                dbid: rng.next(),
+                title: format!("Late Song {}", t + 1),
+                artist: LATE_ARTIST.to_string(),
+                album: format!("{LATE_COVER_ALBUM} {}", n + 1),
+                album_artist: Some(LATE_ARTIST.to_string()),
+                sort_artist: None,
+                sort_album_artist: None,
+                composer: None,
+                genre: GENRES[0].to_string(),
+                year: 2026,
+                track_number: t as u32 + 1,
+                track_count: LATE_SONGS as u32,
+                compilation: false,
+                length_ms: song_ms,
+                size: cover_files[file].len() as u32,
+                bitrate_kbps,
+                sample_rate,
+                folder: index % FOLDERS,
+                file_name: format!("T{index:06}.{}", if lc.m4a { "m4a" } else { ext }),
+                media: Media::Song,
+                wav,
+                cover: Some(file),
             });
         }
     }
@@ -342,13 +393,17 @@ pub fn build(opts: &Options) -> Library {
         master: true,
         track_ids: tracks.iter().map(|t| t.id).collect(),
     }];
-    let songs: Vec<u32> = tracks.iter().filter(|t| t.media == Media::Song && !late.contains(&t.id)).map(|t| t.id).collect();
+    let songs: Vec<u32> = tracks
+        .iter()
+        .filter(|t| t.media == Media::Song && !late.contains(&t.id) && !late_first.contains(&t.id))
+        .map(|t| t.id)
+        .collect();
     if !songs.is_empty() {
         playlists.push(Playlist {
             name: "Rainbow Test".to_string(),
             dbid: rng.next(),
             master: false,
-            track_ids: songs.iter().take(25).rev().chain(&late).copied().collect(),
+            track_ids: late_first.iter().chain(songs.iter().take(25).rev()).chain(&late).copied().collect(),
         });
     }
 

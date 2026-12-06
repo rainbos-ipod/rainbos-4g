@@ -7,6 +7,8 @@ usage: testlib --tracks <n> --out <disk.img> [options]
        testlib m4b --hours <h> --rate <hz> --channels <1|2> [--mdhd-v1] --out <file.m4b>
        testlib cat <disk.img> <volume path>
        testlib export <disk.img> <folder>
+       testlib jpeg --side <n> [--height <n>] [--sampling 420|444|grey] [--quality <q>] [--restart <n>]
+                    [--noise <n>] [--progressive | --separate-scans] --out <file.jpg>
 
 Builds a raw iPod 4G disk image: MBR, an empty firmware partition, and a FAT32 volume with an iTunesDB of <n>
 synthetic tracks. Prints what the firmware should show. Output depends only on the options.
@@ -22,6 +24,10 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
   --covers              with --audio, embed a generated front cover in the songs of every other album
   --late-album          add a 2-song album, Late Arrivals, after the others and at the end of Rainbow Test,
                         leaving the rest as without it: an album synced after a tool read the library
+  --late-cover <file>   add a 2-song album, Late Cover <n>, after the others and at the start of Rainbow Test,
+                        whose MP3s embed <file>, a JPEG or PNG, as the front cover; repeatable
+  --late-cover-m4a <file>
+                        the same with MP4 songs holding <file> in covr, which hold no audio and do not play
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
   --cluster-bytes <n>   FAT32 cluster size (default 4096)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
@@ -31,7 +37,10 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
 
 The m4b form writes one audiobook file on its own, for checking with a decoder. The cat form prints a file from
 a disk image's volume, such as one the firmware wrote to in the emulator; names match without regard to case.
-The export form copies every file on the volume into a folder, as a mounted player would show them.";
+The export form copies every file on the volume into a folder, as a mounted player would show them.
+The jpeg form writes a generated picture as a JPEG: <side> wide and <height> high (default <side>), YCbCr at
+4:2:0 by default, quality 80, baseline, with a restart marker every <n> MCUs if asked, and grain of up to <n>
+levels either way in each pixel, which makes the file about as large as a photograph's.";
 
 fn num(s: &str) -> Result<u64, String> {
     let r = match s.strip_prefix("0x") {
@@ -47,10 +56,11 @@ fn run() -> Result<(), String> {
         Some("m4b") => return m4b(&args[1..]),
         Some("cat") => return cat(&args[1..]),
         Some("export") => return export(&args[1..]),
+        Some("jpeg") => return jpeg(&args[1..]),
         _ => {}
     }
     let mut opts = ImageOptions {
-        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false },
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new() },
         cluster_bytes: 4096,
         volume_mib: 0,
         files: Vec::new(),
@@ -75,6 +85,11 @@ fn run() -> Result<(), String> {
             "--seconds" => opts.library.seconds = num(&val()?)? as u32,
             "--covers" => opts.library.covers = true,
             "--late-album" => opts.library.late_album = true,
+            "--late-cover" | "--late-cover-m4a" => {
+                let file = val()?;
+                let picture = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+                opts.library.late_covers.push(library::LateCover { picture, m4a: a == "--late-cover-m4a" });
+            }
             "--audiobooks" => opts.library.audiobooks = true,
             "--cluster-bytes" => opts.cluster_bytes = num(&val()?)? as u32,
             "--volume-mib" => opts.volume_mib = num(&val()?)?,
@@ -120,6 +135,45 @@ fn cat(args: &[String]) -> Result<(), String> {
     let disk = std::fs::read(img).map_err(|e| format!("{img}: {e}"))?;
     let bytes = testlib::read_file(&disk, path)?;
     std::io::stdout().write_all(&bytes).map_err(|e| e.to_string())
+}
+
+fn jpeg(args: &[String]) -> Result<(), String> {
+    use testlib::jpeg::{encode, picture, Options, Sampling};
+    let mut o = Options::default();
+    let (mut side, mut height, mut out, mut noise) = (None, None, None, 0);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--side" => side = Some(num(&val()?)? as usize),
+            "--height" => height = Some(num(&val()?)? as usize),
+            "--sampling" => {
+                o.sampling = match val()?.as_str() {
+                    "420" => Sampling::S420,
+                    "444" => Sampling::S444,
+                    "grey" => Sampling::Grey,
+                    v => return Err(format!("--sampling takes 420, 444 or grey, not {v}")),
+                }
+            }
+            "--quality" => o.quality = num(&val()?)? as u32,
+            "--restart" => o.restart = num(&val()?)? as u16,
+            "--noise" => noise = num(&val()?)? as u32,
+            "--progressive" => o.progressive = true,
+            "--separate-scans" => o.separate_scans = true,
+            "--out" => out = Some(PathBuf::from(val()?)),
+            _ => return Err(format!("unknown option {a}")),
+        }
+    }
+    o.width = side.ok_or("--side is required")?;
+    o.height = height.unwrap_or(o.width);
+    if o.width == 0 || o.height == 0 || o.width > 65535 || o.height > 65535 {
+        return Err("sides run from 1 to 65535".into());
+    }
+    let out = out.ok_or("--out is required")?;
+    let bytes = encode(&picture(o.width, o.height, noise), &o);
+    std::fs::write(&out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("{} x {} JPEG, {} bytes: {}", o.width, o.height, bytes.len(), out.display());
+    Ok(())
 }
 
 fn export(args: &[String]) -> Result<(), String> {

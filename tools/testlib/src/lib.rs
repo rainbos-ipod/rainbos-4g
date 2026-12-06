@@ -6,6 +6,7 @@ pub mod cover;
 pub mod disk;
 pub mod fat32;
 pub mod itunesdb;
+pub mod jpeg;
 pub mod library;
 pub mod mp3;
 pub mod mp4;
@@ -100,7 +101,7 @@ mod tests {
     #[test]
     fn the_same_options_build_the_same_volume() {
         let opts = ImageOptions {
-            library: library::Options { tracks: 200, seed: 3, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false },
+            library: library::Options { tracks: 200, seed: 3, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new() },
             cluster_bytes: 4096,
             volume_mib: 0,
             files: Vec::new(),
@@ -111,7 +112,7 @@ mod tests {
     #[test]
     fn an_added_file_reads_back_out_of_the_disk_by_its_volume_path() {
         let opts = ImageOptions {
-            library: library::Options { tracks: 5, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false },
+            library: library::Options { tracks: 5, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new() },
             cluster_bytes: 4096,
             volume_mib: 0,
             files: vec![("RainbOS/hello.txt".into(), b"hello, player\n".to_vec())],
@@ -198,5 +199,46 @@ mod tests {
             }
         }
         assert_eq!(build(&opts).volume, built.volume);
+    }
+
+    #[test]
+    fn late_covers_open_rainbow_test_and_embed_their_pictures_in_apic_or_covr() {
+        let jpeg = jpeg::encode(&jpeg::picture(20, 20, 0), &jpeg::Options { width: 20, height: 20, ..Default::default() });
+        let late_covers = vec![
+            library::LateCover { picture: jpeg.clone(), m4a: false },
+            library::LateCover { picture: jpeg.clone(), m4a: true },
+        ];
+        let opts = ImageOptions {
+            library: library::Options { tracks: 30, seed: 1, audio: true, late_covers, ..library::Options::default() },
+            cluster_bytes: 4096,
+            volume_mib: 0,
+            files: Vec::new(),
+        };
+        let built = build(&opts);
+        let disk = disk::image(&built.volume);
+        let lib = &built.library;
+        let rainbow = lib.playlists.iter().find(|p| p.name == "Rainbow Test").unwrap();
+        let first: Vec<&library::Track> =
+            rainbow.track_ids[..4].iter().map(|id| lib.tracks.iter().find(|t| t.id == *id).unwrap()).collect();
+        let albums: Vec<&str> = first.iter().map(|t| t.album.as_str()).collect();
+        assert_eq!(albums, ["Late Cover 1", "Late Cover 1", "Late Cover 2", "Late Cover 2"]);
+        assert_eq!(rainbow.track_ids.len(), 29);
+        for t in &first {
+            let file = read_file(&disk, &t.volume_path()).unwrap();
+            assert_eq!(file.len(), t.size as usize);
+            let at = file.windows(jpeg.len()).position(|w| w == jpeg).expect("the picture is in the file");
+            if t.album == "Late Cover 1" {
+                assert!(t.file_name.ends_with(".mp3"));
+                assert_eq!(&file[..3], b"ID3");
+                let mime = b"image/jpeg\0\x03\0";
+                assert_eq!(&file[at - mime.len()..at], mime, "a front cover, typed as a JPEG");
+            } else {
+                assert!(t.file_name.ends_with(".m4a"));
+                assert_eq!(&file[4..8], b"ftyp");
+                assert_eq!(&file[at - 8..at], b"\0\0\0\x0d\0\0\0\0", "a data atom typed as a JPEG");
+                assert_eq!(&file[at - 12..at - 8], b"data");
+                assert_eq!(&file[at - 20..at - 16], b"covr");
+            }
+        }
     }
 }
