@@ -1,46 +1,50 @@
 {
   "album-art": {
-    "sha256": "6deae2e47d2f36740204c12295029721ac21bfd5de97b923e5380cd71eceab46",
+    "sha256": "8a289b959f3814b813ce43e8c03444f3f8e22c6c15c4cd33401f3b3a286ad665",
     "version": "1.0"
   },
   "album-artists": {
-    "sha256": "6161928b68586203d1c31e8e05496e3037dc876f3d42b32cddbe240d1707f465",
+    "sha256": "e5350ccea09d186e8575dc4086bea409278199cbb747c62b4fcb40cfd967d04c",
     "version": "1.0"
   },
   "album-mix": {
-    "sha256": "5a745dbc579c3bd60c0ffff5036b03e7ad4da0fcae5ab0d6c70ab2a960721679",
+    "sha256": "bbe4161d08609f0f005bd372bd1018fbdf610ae8d0d43fa095504eec63dcf36a",
     "version": "1.0"
   },
   "crossfeed": {
-    "sha256": "1dd7e0fb1e648eb6111097a96a887810f4925eaea815269ea05a74a24802d157",
-    "version": "1.0"
+    "sha256": "ab16baa6838bf7189a96402e7933a81663e2b6d8f5758ac8569e0fb3025adf17",
+    "version": "1.1"
   },
   "custom-eq": {
-    "sha256": "7166f4edbc710881137320f44d3ed74e0e6af1372f39297f51dca0b8ca79dc4d",
+    "sha256": "3d5c2d622614e1af0b469e1a4575fead58a377284bd5eb3d1c68e4f524ab5db9",
     "version": "1.0"
   },
   "gapless": {
-    "sha256": "07573d2e68944bcfc6701f18d39e663585a6068e35b43df1eef1a7c2ce6d065a",
+    "sha256": "39bb07389b56f36e54fceb5cd88efa1c32a04a9287e8c7142e0cb74fcec37014",
     "version": "1.0"
   },
   "hello": {
-    "sha256": "bb99d7ff9c4e6aad99f74dc20e3415fd01e5f25958af5bec50975d8598c0e826",
+    "sha256": "90cd868febe6617dc7e08467fd97cd68595d92d3f96a0a701117d18cc4259f88",
     "version": "1.1"
   },
   "hold-menu": {
-    "sha256": "62fd51b4c07f09198577879bb694234b0dba3c035c6a1f7ffa6d9c4c3ccb3aaa",
+    "sha256": "c79fe14016d73ee2098895e199991654aa247f22e788d874b5473bc1a3c5d349",
     "version": "1.0"
   },
   "long-names": {
-    "sha256": "817957b978b96123745697722160f0a32c378687e1ea5efcc34e657261397518",
+    "sha256": "75be38843965fe10830df823b62f7f52640f7225e4bbafc54132eea89e0ee4fb",
+    "version": "1.0"
+  },
+  "mono-audio": {
+    "sha256": "80103601ad40107c32f10367a5e48e145822c73ba50877c8d138507b4bbe78f4",
     "version": "1.0"
   },
   "quick-scroll": {
-    "sha256": "616bf3321618d63cad949da834481416a0296cd2ee49b2cfc01c33f4c40cf7e9",
+    "sha256": "0d2ee3169d01a0ce3536d396a8b399b091995b1cb3a3c1b4e61b14d8836bc26e",
     "version": "1.0"
   },
   "up-next": {
-    "sha256": "d1cd886680067c8b2786870e497fb76b97ac524cbea444907c69e59c76f18c30",
+    "sha256": "6c876d10c57e3a12de56e588ea1c8a2e7ce273fee2f4b34bbca40a356cfa9ede",
     "version": "1.0"
   }
 }

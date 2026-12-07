@@ -3,12 +3,13 @@
 
     python3 core/build.py [--stock Firmware-4.3.1.1] [--version 0.1] [--out build/core]
 
-Compiles core.c, eq.c, list.c, now_playing.c, hooks.S and eqfast.S for the ARM7TDMI in ARM state with Apple's clang, links them
-at 0x356f20 with ld.lld against the symbol file sdk/apple.ld, refuses any instruction the ARM7TDMI cannot run, and writes
-`rainbos-core.json`: the linked core appended to osos, and a `bl` or `b` into it at each hook site. Each hook
-site's write carries the SHA-256 of the stock instruction it replaces, which the installer checks before writing.
-It also rewrites two shuffle bugs in place and branches over three of Apple's list functions to trim the Now
-Playing list's order caches, each write carrying the SHA-256 of the stock bytes it replaces.
+Compiles core.c, eq.c, list.c, now_playing.c, crash.c, audio.c, hooks.S, eqfast.S and crash.S for the ARM7TDMI in
+ARM state with Apple's clang, links them at 0x356f20 with ld.lld against the symbol file sdk/apple.ld, refuses any
+instruction the ARM7TDMI cannot run, and writes `rainbos-core.json`: the linked core appended to osos, and a `bl` or
+`b` into it at each hook site. Each hook site's write carries the SHA-256 of the stock instruction it replaces,
+which the installer checks before writing. It also rewrites two shuffle bugs in place and branches over three of
+Apple's list functions to trim the Now Playing list's order caches, each write carrying the SHA-256 of the stock
+bytes it replaces.
 With --stock, the build also checks those instructions against the stock binary itself.
 
 The About screen's Version row reads "RainbOS <version>" in place of Apple's 3.1.1. tools/release.py passes the
@@ -46,6 +47,12 @@ HOOKS = [
     (0x1059BC, 0xE3A00001, "hook_eq_precut", "bl"),  # mov r0, #1: the EQ loader, before it marks the block ready
     (0x0E049C, 0xE1A04000, "hook_artists_recount", "bl"),  # mov r4, r0: Apple's Artists count, after its push
     (0x0766C4, 0xE3A020FF, "hook_about_version", "bl"),  # mov r2, #0xff: About's version text has been formatted
+    (0x115C1C, 0xE1A04000, "hook_dsp_out", "bl"),  # mov r4, r0: the DSP chain has run the EQ on an output slot
+    # Apple's exception vectors, on both cores (ticket 0098, crash.S): each `b` to Apple's handler, which reboots on
+    # the CPU and stops the COP, becomes a `b` to the crash screen's entry.
+    (0x000004, 0xEA000066, "crash_undef", "b"),     # b 0x1a4: undefined instruction
+    (0x00000C, 0xEA00006A, "crash_prefetch", "b"),  # b 0x1bc: prefetch abort
+    (0x000010, 0xEA00006F, "crash_data", "b"),      # b 0x1d4: data abort
 ]
 # What the About screen calls a core built without a release's version.
 DEV_VERSION = "dev"
@@ -355,6 +362,9 @@ def main():
     run(["clang", *CFLAGS, "-c", HERE / "eq.c", "-o", out / "eq.o"])
     run(["clang", *CFLAGS, "-I", SDK, "-c", HERE / "list.c", "-o", out / "list.o"])
     run(["clang", *CFLAGS, "-c", HERE / "now_playing.c", "-o", out / "now_playing.o"])
+    run(["clang", *CFLAGS, "-I", SDK, "-c", HERE / "audio.c", "-o", out / "audio.o"])
+    run(["clang", *CFLAGS, "-I", SDK, f'-DRAINBOS_VERSION="{a.version}"', "-c", HERE / "crash.c", "-o", out / "crash.o"])
+    run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "crash.S", "-o", out / "crash_s.o"])
     run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "hooks.S", "-o", out / "hooks.o"])
     run(["clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-c", HERE / "eqfast.S", "-o",
          out / "eqfast.o"])
@@ -363,7 +373,7 @@ def main():
          "-e", "hook_boot", *(f"--undefined={stub}" for _, _, stub, _ in HOOKS), "--undefined=core_eq_run",
          *(f"--undefined={name}" for name in NOW_PLAYING_ROUTINES),
          "-o", elf, out / "hooks.o", out / "core.o", out / "eq.o", out / "eqfast.o", out / "list.o",
-         out / "now_playing.o"])
+         out / "now_playing.o", out / "crash.o", out / "crash_s.o", out / "audio.o"])
     syms = symbols(elf)
     check_instructions(elf, syms)
 
@@ -435,7 +445,7 @@ def main():
         "writes": writes,
     }
     (out / "rainbos-core.json").write_text(json.dumps(patch, indent=2) + "\n")
-    end = syms["__bss_end"]
+    end = syms["__noinit_end"]
     print(f"core: {len(blob)} bytes at {BASE:#x}..{BASE + len(blob):#x}, RAM to {end:#x} of 0x390000")
     print(f"osos grows by {BASE + len(blob) - STOCK_IMAGE_LEN} bytes; hooks: "
           + ", ".join(f"{site:#x} -> {stub} {syms[stub]:#x}" for site, _, stub, _ in HOOKS))

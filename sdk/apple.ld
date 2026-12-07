@@ -64,7 +64,9 @@ apple_record_artist  = 0x78604;  /* (record, &text, &units): the record's artist
  * lookup's exit, 0x755d8, and serves extensions' strings and menu items through the API instead. It holds Apple's
  * Artists count at 0xe049c, and the browse object's row text word 0x262fc, for the lists it opens for extensions.
  * It holds 0x766c4, where the About screen's version has just been formatted as a C string at sp + 4, and makes it
- * "RainbOS 0.1" (ticket 0115). */
+ * "RainbOS 0.1" (ticket 0115). It holds the DSP chain's output, 0x115c1c, where the EQ has run on an output slot,
+ * and runs extensions' audio stages there through the API's add_audio (ticket 0107). It holds Apple's exception
+ * vectors at 0x4, 0xc and 0x10 for the crash screen (ticket 0098). */
 site_about_version_counted = 0x766d4; /* About's version has been copied to a counted string at sp + 0x68, its
                                    length in the first byte and at most 255 characters, for 0x47e38 to convert
                                    for the screen; mov r1, r4 */
@@ -78,9 +80,6 @@ site_artist_choose   = 0xc55b0; /* choosing an Artists row checks it against the
 site_keep_artist     = 0x4e0c8; /* the browse keep test has read the track's artist to compare with the chosen
                                    artist at manager + 0x270: the text at [sp + 8], its length in units at
                                    [sp + 4]; r5 the manager, r4 the node */
-site_dsp_out         = 0x115c1c; /* the DSP chain 0x115b68 has run the EQ and the 8-bit widening 0x113d5c on an output
-                                   slot, final 16-bit interleaved stereo at the output rate: r6 the slot, r0 its
-                                   length in bytes; mov r4, r0 */
 site_shuffle_albums  = 0xd0b30; /* starting a shuffled play list, 0xd0abc, about to load Albums, the settings' +0x92:
                                    r3 already holds +0x93, the flag that also shuffles the songs within each
                                    album, which the shuffle 0x4b5cc then gets; r0 the settings */
