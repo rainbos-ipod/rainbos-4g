@@ -851,11 +851,21 @@ void core_unmount(void)
 static void *api_alloc(u32 bytes);
 static void counted_free(void *block);
 
+/* Options' title is registered with the first option, so that a boot with none registers nothing. */
+static int api_add_option(unsigned order, const struct rainbos_option *option)
+{
+    static unsigned title;
+    if (!title && option && !(title = api_register_string("Options")))
+        return -1;
+    list_options_title(title);
+    return list_add_option(order, option);
+}
+
 static const struct rainbos_api api = {
     RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
     api_register_string, api_add_menu_item, api_register_value, api_add_setting,
     list_open, list_redraw, list_close, api_alloc, counted_free, api_replace_resource, core_add_audio,
-    api_on_unmount,
+    api_on_unmount, api_add_option,
 };
 
 /* Formats v at p, for log lines written outside the boot task, which must not share `line`. */

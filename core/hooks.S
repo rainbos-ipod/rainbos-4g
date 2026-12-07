@@ -68,6 +68,26 @@ HOOK hook_artists_recount, core_artists_recount, mov r4, r0
 @ on it is open (ticket 0125). core_unmount tells the extensions that asked, so that each closes its files.
 HOOK hook_unmount, core_unmount, mov r4, r0
 
+@ Apple's hold-Select add to On-The-Go, 0xb1cd4, at its first instruction, from every browse list: r0 the manager,
+@ r1 the row, or -1 for the chosen album or artist (ticket 0133, list.c). A `b` replaces the push, since lr still
+@ holds the caller's return there. core_hold(&r0) may open Options and point r0 at a stand-in that makes the add
+@ return at once. Then this runs the push and goes on after it.
+    .global hook_hold
+hook_hold:
+    stmfd   sp!, {r0-r4, r12, lr}
+    mrs     r4, cpsr
+    stmfd   sp!, {r4}
+    add     r0, sp, #4
+    bl      core_hold
+    ldmfd   sp!, {r4}
+    msr     cpsr_f, r4
+    ldmfd   sp!, {r0-r4, r12, lr}
+    .global hook_hold_displaced
+hook_hold_displaced:
+    push    {r1-r7, lr}
+    ldr     pc, =0xb1cd8
+    .ltorg
+
 @ The resource lookup 0x75584 at its exit, before it loads the result: r5 the type, r6 the ID, and the result at
 @ sp + 4, 0 if nothing in the chain answered. core_resource(type, id, &result) may replace the result. The
 @ function pushed lr on entry and pops pc, so lr is free here.

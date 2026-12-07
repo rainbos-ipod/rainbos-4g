@@ -66,7 +66,8 @@ apple_record_artist  = 0x78604;  /* (record, &text, &units): the record's artist
  * It holds 0x766c4, where the About screen's version has just been formatted as a C string at sp + 4, and makes it
  * "RainbOS 0.1" (ticket 0115). It holds the DSP chain's output, 0x115c1c, where the EQ has run on an output slot,
  * and runs extensions' audio stages there through the API's add_audio (ticket 0107). It holds Apple's exception
- * vectors at 0x4, 0xc and 0x10 for the crash screen (ticket 0098). */
+ * vectors at 0x4, 0xc and 0x10 for the crash screen (ticket 0098). It holds Apple's hold-Select add,
+ * 0xb1cd4, and opens Options there through the API's add_option (ticket 0134). */
 site_about_version_counted = 0x766d4; /* About's version has been copied to a counted string at sp + 0x68, its
                                    length in the first byte and at most 255 characters, for 0x47e38 to convert
                                    for the screen; mov r1, r4 */
@@ -201,8 +202,6 @@ site_gl_import       = 0xb693c;  /* the importer has made track record r0, or 0,
    audio object, whose + 0x2a4 is the queue it plays and + 0x2a8 the playing entry. A list's root entry is at + 0x24
    and holds its track count, a halfword, at + 0x2e; an entry holds its list at + 0, its next entry at + 8 and its
    track record at + 0x20. See docs/research/up-next-queue.md. */
-site_hold_add        = 0xb1cd4;  /* Apple's hold-Select add to On-The-Go, apple_hold_add, from every browse list: r0
-                                    the manager, r1 the row, or -1 for the chosen album or artist; push */
 site_append          = 0x47ea4;  /* apple_append's first instruction: r0 the entry to copy, r1 the target list, r2 the
                                     position; push */
 apple_hold_add       = 0xb1cd4;  /* (manager, row) -> 0, or -0x29 when On-The-Go would pass 1,000 songs */

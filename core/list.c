@@ -373,3 +373,84 @@ void list_close(void)
     if (depth)
         back(0, 0);
 }
+
+/* Options, API 1.8 (ticket 0133): holding Select on a row of a music list runs Apple's add to On-The-Go, 0xb1cd4,
+ * with the manager and the row; the core's hook there opens Options with the extensions' options that apply to the
+ * row, and cancels Apple's add by pointing r0 at a zeroed stand-in, whose On-The-Go at + 0x48 is 0, so 0xb1cd4
+ * returns at once. With no option that applies, Apple's add runs as stock. */
+#define MAX_OPTIONS 8
+#define MANAGER_OTG 0x48
+
+static struct {
+    unsigned order;
+    const struct rainbos_option *option;
+} options[MAX_OPTIONS];
+static u32 n_options;
+/* The options that apply to the held row, in order; the row whose choice failed, or MAX_OPTIONS; the hold. */
+static const struct rainbos_option *shown[MAX_OPTIONS];
+static u32 failed;
+static u32 held_manager;
+static int held_row;
+/* Set while an option's choose runs, so that its call to Apple's add adds. */
+static u32 passing;
+static u32 no_manager[MANAGER_OTG / 4 + 1];
+
+int list_add_option(unsigned order, const struct rainbos_option *option)
+{
+    u32 i;
+    if (!option || n_options == MAX_OPTIONS)
+        return -1;
+    for (i = n_options; i && options[i - 1].order > order; i--)
+        options[i] = options[i - 1];
+    options[i].order = order;
+    options[i].option = option;
+    n_options++;
+    return 0;
+}
+
+static const char *option_text(unsigned row)
+{
+    const char *text;
+    if (row == failed)
+        return "Unavailable";
+    text = shown[row]->text(held_manager, held_row);
+    return text ? text : "";
+}
+
+static void option_choose(unsigned row)
+{
+    int result;
+    passing = 1;
+    result = shown[row]->choose ? shown[row]->choose(held_manager, held_row) : 0;
+    passing = 0;
+    if (result) {
+        failed = row;
+        list_redraw(row);
+    }
+}
+
+static struct rainbos_list options_list = {0, 0, option_text, option_choose, 0};
+
+void list_options_title(unsigned title)
+{
+    options_list.title = title;
+}
+
+/* r points at the saved r0 and r1: the manager and the row. */
+void core_hold(u32 *r)
+{
+    u32 n = 0, i;
+    if (passing || !installed || !n_options || !options_list.title)
+        return;
+    for (i = 0; i < n_options; i++)
+        if (options[i].option->text && options[i].option->text(r[0], (int)r[1]))
+            shown[n++] = options[i].option;
+    if (!n)
+        return;
+    held_manager = r[0];
+    held_row = (int)r[1];
+    failed = MAX_OPTIONS;
+    options_list.rows = n;
+    if (!list_open(&options_list))
+        r[0] = (u32)no_manager;
+}

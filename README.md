@@ -104,4 +104,4 @@ with the release's version bumps. The tool refuses a release where an extension'
 and its version doesn't, or where a version went down, naming each, and then writes nothing. The builds are
 reproducible, so an unchanged extension builds the same bytes; a new compiler changes every `.rbx`, and so does a
 new API minor in `sdk/rainbos.h`, which every header carries; then, after checking nothing else changed, delete the
-record and run the tool again. API 1.6 (ticket 0107) and 1.7 (ticket 0125) did so: only each header's minor changed. `--record` points it elsewhere.
+record and run the tool again. API 1.6 (ticket 0107), 1.7 (ticket 0125) and 1.8 (ticket 0134) did so: only each header's minor changed. `--record` points it elsewhere.

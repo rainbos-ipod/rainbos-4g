@@ -49,6 +49,7 @@ HOOKS = [
     (0x0766C4, 0xE3A020FF, "hook_about_version", "bl"),  # mov r2, #0xff: About's version text has been formatted
     (0x115C1C, 0xE1A04000, "hook_dsp_out", "bl"),  # mov r4, r0: the DSP chain has run the EQ on an output slot
     (0x0BB804, 0xE1A04000, "hook_unmount", "bl"),  # mov r4, r0: disk mode is about to unmount the data volume
+    (0x0B1CD4, 0xE92D40FE, "hook_hold", "b"),  # push {r1-r7, lr}: Apple's hold-Select add, which opens Options
     # Apple's exception vectors, on both cores (ticket 0098, crash.S): each `b` to Apple's handler, which reboots on
     # the CPU and stops the COP, becomes a `b` to the crash screen's entry.
     (0x000004, 0xEA000066, "crash_undef", "b"),     # b 0x1a4: undefined instruction
@@ -395,7 +396,7 @@ def main():
 
     writes = [{"image": "osos", "offset": f"{BASE:#x}", "data": blob.hex(), "expect": "new"}]
     for site, expected, stub, how in HOOKS:
-        if how == "bl":
+        if f"{stub}_displaced" in syms:
             at = syms[f"{stub}_displaced"] - BASE
             (displaced,) = struct.unpack_from("<I", blob, at)
             if displaced != expected:
