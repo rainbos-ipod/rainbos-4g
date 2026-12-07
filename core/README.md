@@ -42,17 +42,14 @@ a crash screen. The core does twelve things.
   IDENTIFY reply in the ATA device object at `*0x1041fb90`. A disk is a hard disk when the model names Toshiba,
   Samsung or Hitachi or has a word starting `MK`, `HS`, `HTC`, `HTS` or `HMS` and a digit, unless the model or
   revision says iFlash; any other disk is flash, as RepriseOS decides on the Classic. The core names the disk in the
-  report. On flash it rewrites `mov r2, #0x80` at `0x31cc8` to ask for 32 blocks, 8 MiB, which leaves about 16 MB
-  more heap. Safe boot keeps Apple's request on every disk. Two AAC files over 8 MiB restarted the development player,
-  whose battery is faulty, with that cache;
-  [ticket 0057](../../rainbow-ipod-installer/issues/initial-research/0057-why-the-player-restarts-on-some-tracks-with-a-smaller-read-ahead-cache.md)
-  found no firmware fault behind it in the emulator, and the one fault a smaller cache reaches, Apple's read at the
-  end of a file, the core fixes at `0x57b98`. `FLASH_RESIZE` in `core.c` turns the rewrite off.
+  report. The core leaves the cache's size to Apple on every disk. A smaller cache for flash, which frees about
+  16 MB of heap, belongs in an extension a player can leave out
+  ([ticket 0131](../../rainbow-ipod-installer/issues/features/0131-the-smaller-flash-cache-as-an-extension-in-the-emulator.md)).
 - **One file read.** It reads `RainbOS\hello.txt` from the data volume through Apple's file layer, open, read and
   close, and copies the first 48 bytes into the report.
 - **Heap report.** It writes `RainbOS\heap.txt`: free heap (`0x103ca088`), used bytes, the allocation count, a
   walk of the free list, the read-ahead cache's blocks, and the region table at `0x103cdca0`. Its header names
-  the disk and the cache request, and then the core's and each extension's code and data. Each sample also gives the
+  the disk, and then the core's and each extension's code and data. Each sample also gives the
   heap RainbOS holds, the core's and each extension's. It samples when the parse driver starts, when the
   importer exits, and every 10 s for the first minute, then every minute. It writes a sample as it takes it, or,
   during playback with the disk powered off, once the disk is on again or the music has stopped.
@@ -165,13 +162,10 @@ the resume are honoured, that the sample taken at the press is written with no e
 disk off no report powers it on while the music plays, and that a sample taken meanwhile is written after it. It
 takes about 40 s.
 
-`test_memory.py` boots rainbow-emu with `--disk-kind flash` and with the default hard disk on 100 tracks, and checks
-that the report names each disk, that the hard disk and a flash disk in safe boot keep Apple's 95 blocks, and that
-flash gets 32 blocks and 17.5 MB free at the menus. Three more runs play on the 32-block cache: a 12-hour audiobook
-for 150 s, Shuffle Songs on 30,000 tracks, and a 12.7 MB AAC song with `moov` after `mdat`, laid out as the files
-that restarted the player, scrubbed past its first 8 MiB, where it must keep playing sound.
-`research/0057-flash-cache/song_image.py` builds that song's disk; the song is encoded with macOS's `afconvert`,
-and its test is skipped without it. The run takes about five minutes.
+`test_memory.py` boots rainbow-emu with `--disk-kind flash`, with the default hard disk, and with flash in safe
+boot, on 100 tracks, and checks that the report names each disk and that every one keeps Apple's 95 blocks. It takes
+about a minute. The flash-cache runs it had for ticket 0037 are in commit `0cd1000`; the tools that built their song
+are in `research/0057-flash-cache`.
 
 `test_eq.py` boots stock 3.1.1 and the core on 5-track `testlib` disks whose songs are 100 Hz, 1 kHz and 10 kHz
 sines at -6 dBFS, chooses a row of Settings > EQ, plays the first song and records 3 s of the I2S output with
@@ -385,7 +379,6 @@ safe boot: not held (buttons 0x0, Menu+Play, read at parse)
 iram 0x4000601c: 0x...
 power: battery (gpio c 0x4, d 0x0)
 disk: hard disk, model "TOSHIBA MK2004GAL", firmware "JC102A"
-cache request: 128 blocks, Apple's
 read RainbOS\hello.txt: 14 bytes "hello, player."
 core: image=28328 bss=67944 at=0x356f20 where=static, after Apple's image, outside the heap
 ext HELLO.RBX: id=hello image=372 bss=4 trampolines=52 block=428 at=0x11f2bbf8 where=cache
@@ -416,8 +409,9 @@ extension loaded and Album Artists' list opened, `core/test_ext_memory.py` reads
 of 26.1 MB used: about 87 KB of blocks, 44,728 bytes of them Album Art's, and Album Artists' tables, 12,308. A line may be up to 512 bytes, up from 260, so a
 sample has room for about a dozen extensions; a longer line is cut at 511.
 
-Format 2 added the `disk` and `cache request` lines and `cache_blocks`, the blocks the read-ahead cache holds, 0
-until the parse driver fills it after the import. On flash the request reads `32 blocks`. `ms` is time since reset. `write_errors` counts failed writes of the report and `last_error` is the last
+Format 2 added the `disk` line and `cache_blocks`, the blocks the read-ahead cache holds, 0 until the parse
+driver fills it after the import. A `cache request` line followed `disk` while the core resized the cache; the core
+no longer writes it. `ms` is time since reset. `write_errors` counts failed writes of the report and `last_error` is the last
 error Apple's open or write returned; a failed write is tried again at the next tick. During playback of the
 one-second test tracks, opens failed now and then with -19 and -12 while the read-ahead cache held many files.
 Playing a `testlib` library built without `--audio`, whose tracks have no files, makes every open in the
