@@ -88,7 +88,6 @@ struct rainbos_option {
 /* Where the project's options show in Options, lowest first. */
 #define RAINBOS_OPTION_UP_NEXT 10
 #define RAINBOS_OPTION_CHAPTERS 40
-#define RAINBOS_OPTION_DESCRIPTION 50
 
 /* The services the core gives an extension. Within a major version entries are only ever added at the end. */
 struct rainbos_api {

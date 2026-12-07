@@ -691,8 +691,8 @@ the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list
 
 ### Options
 
-[Ticket 0133](../../rainbow-ipod-installer/issues/features/0133-podcast-descriptions-off-the-heap-in-the-emulator.md)
-and [0134](../../rainbow-ipod-installer/issues/features/0134-podcast-description-list-in-the-emulator.md). Holding
+Built for [ticket 0134](../../rainbow-ipod-installer/issues/features/0134-podcast-description-list-in-the-emulator.md),
+whose Podcast Descriptions was withdrawn; Up Next and Chapters use it. Holding
 Select on a row of any of Apple's music lists, a song, album, artist, episode or book, ends in Apple's add to
 On-The-Go, `0xb1cd4(manager, row)`, with row -1 for the album or artist chosen in its list
 ([0067](../../rainbow-ipod-installer/docs/research/up-next-queue.md#3-which-key-and-how-a-choice-reaches-extension-code)).
@@ -705,8 +705,8 @@ it then points `r0` at a zeroed stand-in manager, whose On-The-Go at `+0x48` is 
 When none applies, Apple's add runs as stock. `choose` closes Options or opens a list over it itself; a nonzero
 return makes its row read Unavailable until Options closes. While a `choose` runs, the hook lets Apple's add through,
 so an option can call `apple_hold_add` for Apple's own add. Up to 8 options; the project's orders are
-`RAINBOS_OPTION_UP_NEXT` 10 ([Up Next](../extensions/up-next/)), `RAINBOS_OPTION_CHAPTERS` 40 and
-`RAINBOS_OPTION_DESCRIPTION` 50 ([Podcast Descriptions](../extensions/descriptions/)). Before API 1.8 Up Next hooked
+`RAINBOS_OPTION_UP_NEXT` 10 ([Up Next](../extensions/up-next/)) and `RAINBOS_OPTION_CHAPTERS` 40
+([Chapters](../extensions/chapters/)). Before API 1.8 Up Next hooked
 `0xb1cd4` itself as `site_hold_add`; `apple.ld` no longer names the site, and a copy of an older Up Next that hooks
 it is refused as `differs`, since the core's `b` is there.
 
