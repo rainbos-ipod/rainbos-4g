@@ -1,0 +1,9 @@
+{
+  "name": "crash-test",
+  "version": "1.0",
+  "sources": ["crash_test.c"],
+  "hooks": [
+    {"site": "event", "handler": "on_event"},
+    {"site": "gl_command", "handler": "on_command"}
+  ]
+}

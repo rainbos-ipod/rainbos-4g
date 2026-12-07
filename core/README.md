@@ -19,7 +19,9 @@ play to their end, and
 [ticket 0071](../../rainbow-ipod-installer/issues/features/0071-long-audiobooks-fix-in-the-emulator.md) fixes four
 limits on long audiobooks.
 [Ticket 0075](../../rainbow-ipod-installer/issues/features/0075-up-next-queue-in-the-emulator.md) adds lists for
-extensions. The core does eleven things.
+extensions, and
+[ticket 0098](../../rainbow-ipod-installer/issues/features/0098-a-crash-screen-and-skipping-the-extension-that-crashed.md)
+a crash screen. The core does twelve things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -29,6 +31,10 @@ extensions. The core does eleven things.
   `RainbOS\load.txt`. See [Extensions](#extensions).
 - **Strings and menu items.** It answers Apple's resource lookups for the strings extensions register, and gives
   Apple's menu builder a copy of each menu extensions add items to, Settings included. See [Strings and menu items](#strings-and-menu-items).
+- **Crash screen.** When either core hits an undefined instruction, a prefetch abort or a data abort, the core
+  shows what happened and which extension's code it was in, keeps a record, and restarts the player at a button
+  press; the next start writes `RainbOS\crash.txt` and leaves that extension out until its file changes. See [The
+  crash screen](#the-crash-screen).
 - **Lists.** It opens a list an extension describes on Apple's list screens, with a title, rows of text, Select and
   Menu, and a list from a list, with Menu going back a level. See [Lists](#lists).
 - **Disk type.** Apple's music read-ahead cache asks for 128 blocks of 256 KiB and takes all of the heap but about
@@ -104,6 +110,7 @@ python3 core/test_eq_speed.py
 python3 core/test_audiobooks.py
 python3 core/test_ext_memory.py
 python3 core/test_now_playing_list.py
+python3 core/test_crash.py
 ```
 
 `build.py` compiles `core.c`, `eq.c`, `list.c`, `now_playing.c`, `hooks.S` and `eqfast.S` with Apple's clang for the ARM7TDMI in ARM state, links them with
@@ -200,6 +207,10 @@ songs, and checks that the runs that play in a fixed order show the same screens
 emulator runs at once in under 2 minutes. With `RAINBOW_BIG=1` it also plays Shuffle Songs on 28,000 tracks, which
 stalls on the first song without the fix.
 
+`test_crash.py` checks the crash screen with [`research/0098-crash-test`](../research/0098-crash-test/), which
+crashes the player the way a file on the disk says; see [The crash screen](#the-crash-screen). It runs 9 emulator
+runs, three at a time, in about three minutes.
+
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
 that matters. The results are in the installer repository's
 [heap research](../../rainbow-ipod-installer/docs/research/heap-at-run-time.md).
@@ -227,6 +238,7 @@ replaces the first instruction of the global lookup's not-found exit with `b`, a
 | `0x755d8` | `ldr r0, [sp, #4]` | Apple's resource lookup, `0x75584`, is about to return what it found, from any task | `core_resource` |
 | `0x1059bc` | `mov r0, #1` | Apple's EQ loader, `0x105884`, on the COP, has filled the EQ block and is about to mark it ready | `core_eq_precut` |
 | `0x766c4` | `mov r2, #0xff` | the About screen, `0x7669c`, has formatted Apple's version at `sp + 4` | `core_about_version` |
+| `0x4`, `0xc`, `0x10` | `b 0x1a4`, `b 0x1bc`, `b 0x1d4` | the undefined-instruction, prefetch-abort and data-abort vectors, on either core | `crash_undef`, `crash_prefetch`, `crash_data`, by `b` |
 
 The first three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
 first version wrote from the watchdog task, which wakes every 10 s; there each open took seconds and each write
@@ -353,6 +365,9 @@ ranges unwritten in every run, and the overlay tables agree that no codec reache
 | `0x40015b9c` to `0x40015c90` | 244 | between the boot's second block and AAC's third |
 | `0x40017e90` to `0x40017f18` | 136 | after the boot's third block, below the boot loader's tag |
 
+Since ticket 0098 the crash record takes `0x40015200` to `0x40015350`, 336 bytes of the first range, of which it
+uses 284; 612 bytes from `0x40014f9c` stay free.
+
 `0x40016488` to `0x4001688c` was also never written, but it is the unused depth of the stack at `0x40016ca4`, not
 free. The fast EQ uses none of these 1,328 bytes; they are left for extensions. The budget for EQ and Crossfeed
 code and state in fast RAM was 1 KiB at most; the fast EQ spends 432 bytes, all inside Apple's own EQ code.
@@ -410,6 +425,60 @@ Menu 0x10. `iram 0x4000601c` is the word the run-time findings tie to the heap's
 driver starts. The report needs the parse driver: it identifies the interface task, and without it the core
 writes nothing.
 
+## The crash screen
+
+[Ticket 0098](../../rainbow-ipod-installer/issues/features/0098-a-crash-screen-and-skipping-the-extension-that-crashed.md).
+On 3.1.1 the image's vectors at `0x4`, `0xc` and `0x10` branch to handlers that call `0x3b604(sp, kind)`; on the
+CPU that prints `CPU_exception_handler` through a semihosting call and restarts the player through `0x144600`, and
+on the COP it sets a bit in a shared word and puts the COP to sleep for good, after which the CPU restarts the
+player some seconds later. Both cores take the vectors from the image through the alias at 0. `build.py` points
+the three at [`crash.S`](crash.S), which saves the registers into a frame for the core it runs on, using only the
+banked `sp`, and calls `crash_handle` in [`crash.c`](crash.c) on a 1 KiB stack of the core's own, with IRQ and FIQ
+off. Nothing of Apple's runs from then on.
+
+- **Whose code.** The extension whose block, image, `.bss` and trampolines, holds the faulting address, else the
+  faulting mode's `lr`, else one of the first 128 words of its stack. No extension means RainbOS or Apple faulted.
+  The loader tells `crash.c` where each block is before it calls the extension's `rainbos_init`.
+- **The record.** 284 bytes: the kind, the core, the time, `r0` to `pc` (the faulting instruction), `cpsr`, how the
+  extension was found and its file's name, size and sum (FNV-1a over the whole `.rbx`), a sum of the core's image,
+  and 32 words of the stack. It is checksummed and kept twice, in fast RAM at `0x40015200` and in SDRAM after the
+  core's `.bss` (`.noinit`, which nothing zeroes), through the uncached window, so a warm reset can leave either.
+  Whether the boot ROM and Apple's flash loader keep either is for the player, ticket 0099: rainbow-emu ends a run
+  at a reset. Apple's own start-up keeps both: `test_crash.py` puts a record back before the first instruction.
+- **The screen.** On the CPU the handler disables every interrupt, puts the COP to sleep, stops the I2S output,
+  turns the backlight on as Rockbox does on the 4G (GPIO B3 and the PWM at `0x7000a010`), and draws its own text
+  through the LCD bridge at `0x70003000` in a 5x7 font, [`crashfont.inc`](crashfont.inc): the extension's file and
+  the fault, or for no extension "The firmware crashed" and the safe-boot combination. It polls the click wheel at
+  `0x7000c104` and `0x7000c140` until every button is up and then one is down, and restarts the player through
+  `0x60006004`, as Apple does. A second fault while handling one restarts at once.
+- **The COP.** A fault on the COP keeps its record and leaves the screen to the CPU, whose interface task may be part
+  way through sending Apple's screen to the LCD a byte at a time: `core_event` calls `crash_poll`, which takes over
+  between events. If the CPU doesn't come within 2 s, the COP stops it and shows the screen itself.
+- **The next start.** At the parse driver, before the loader, `crash_boot` writes the record as
+  `RainbOS\crash.txt`, after moving the earlier reports along `crash1.txt` to `crash4.txt`, logs two `crash:` lines
+  to `load.txt`, and for an extension adds a mark to `RainbOS\skip.txt`: its sum, its size and its file's name, one
+  a line. The loader then refuses that file as `crashed` while its size and sum match, so a changed file loads
+  again. On external power it writes nothing and keeps the record for a start on battery; the mark holds for that
+  start only. Delete `skip.txt` to load every extension again.
+
+```text
+RainbOS 4G crash report, format 1
+firmware: RainbOS dev, core sum 0x933c5f3f, RetailOS 3.1.1
+fault: undefined instruction at 0x01f2b4e8 on the CPU, 12138104 us after reset
+extension: crash-test.rbx, 904 bytes, sum 0x8d978398, +0x00000030 in its block, found by the faulting address
+record: fast RAM at 0x40015200
+r0=0x00000001 r1=0x00b71b00 ...
+cpsr=0x60000013 (svc)
+stack at 0x11f9ddf8:
+0x60000013 0x11f37240 ...
+```
+
+rainbow-emu takes undefined instructions but has no aborts, since an unmapped read gives 0, so
+[`research/0098-crash-test`](../research/0098-crash-test/) enters the data-abort vector as the ARM7TDMI does. What
+the core adds: 10,332 bytes of code and data in the image (29,264 to 39,596), 5,444 bytes of `.bss` (two stacks,
+the frames, a text buffer, the marks) and the record, 284 bytes in fast RAM and 284 in SDRAM. The handler runs from
+SDRAM; it takes no fast RAM but the record's.
+
 ## Extensions
 
 An extension is a folder with `extension.json` and C sources, such as [`extensions/hello`](../extensions/hello/),
@@ -453,6 +522,8 @@ refuses a container for one reason from a fixed list, which `load.txt` gives bef
   core's fixes rewrote in place.
 - `memory`: no heap for the file or the block, or no room left in the core's tables of 64 hooks and 24
   extensions.
+- `crashed`: a mark in `RainbOS\skip.txt` names the file with its size and sum: it crashed the player. See [The
+  crash screen](#the-crash-screen).
 
 A refused extension changes nothing. Otherwise it allocates one heap
 block, copies the image, zeroes `.bss`, adds the block's address in the code alias to each relocated word, and

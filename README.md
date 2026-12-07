@@ -48,7 +48,8 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 
 ## Contents today
 
-- [`core/`](core/): the RainbOS core: About's Version row reading "RainbOS 0.1", a safe-boot check, a heap report on the data volume, the extension
+- [`core/`](core/): the RainbOS core: About's Version row reading "RainbOS 0.1", a safe-boot check, a crash screen
+  that leaves out the extension that crashed, a heap report on the data volume, the extension
   loader, extension strings, menu items, Settings items and lists, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
 - [`sdk/`](sdk/): the extension interface: `rainbos.h`, the API, and `apple.ld`, the symbol file of Apple's
   functions and the named hook sites.
