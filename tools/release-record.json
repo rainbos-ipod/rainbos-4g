@@ -19,6 +19,10 @@
     "sha256": "0f4e2a40a0de5b2b1ab2f7551f1b3ba9efcc8277c0ee6e78071ccede50d551fc",
     "version": "1.0"
   },
+  "descriptions": {
+    "sha256": "dfe67034890a1efa3b520812994d34650749076fc5e20c05ff165027f024a382",
+    "version": "1.0"
+  },
   "gapless": {
     "sha256": "b1cfe18a4721cac43cd6f1cba7b8efb921bc84727aefe484466f2fccb99e18c2",
     "version": "1.0"

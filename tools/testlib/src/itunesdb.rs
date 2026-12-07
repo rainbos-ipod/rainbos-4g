@@ -25,6 +25,7 @@ pub mod kind {
     pub const GENRE: u32 = 5;
     pub const FILE_KIND: u32 = 6;
     pub const COMPOSER: u32 = 12;
+    pub const DESCRIPTION: u32 = 14;
     pub const ALBUM_ARTIST: u32 = 22;
     pub const SORT_ARTIST: u32 = 23;
     pub const SORT_ALBUM_ARTIST: u32 = 29;
@@ -105,8 +106,14 @@ fn strings(t: &Track) -> Vec<(u32, String)> {
     v
 }
 
-fn mhit(w: &mut W, t: &Track) {
-    let s = strings(t);
+/// A track, with its description if it has one: an episode, which iTunes marks to skip when shuffling, to remember
+/// its position, and with media type 4.
+fn mhit(w: &mut W, t: &Track, description: Option<&str>) {
+    let mut s = strings(t);
+    if let Some(d) = description {
+        s.push((kind::DESCRIPTION, d.to_string()));
+    }
+    let podcast = description.is_some() || t.genre == "Podcast";
     let start = w.0.len();
     let (file_type, type2, book) = match t.media {
         Media::Song if t.wav => (u32::from_be_bytes(*b"WAV "), 0, false),
@@ -140,15 +147,77 @@ fn mhit(w: &mut W, t: &Track) {
     w.at(start, 0x70);
     w.u64(t.dbid);
     w.at(start, 0xa5);
-    w.u8(book as u8); // skip when shuffling
-    w.u8(book as u8); // remember playback position
+    w.u8((book || podcast) as u8); // skip when shuffling
+    w.u8((book || podcast) as u8); // remember playback position
     w.u8(0);
     w.u64(t.dbid);
     w.at(start, 0xd0);
-    w.u32(if book { 8 } else { 1 }); // media type, which 3.1.1 does not read
+    w.u32(if book { 8 } else if podcast { 4 } else { 1 }); // media type, which 3.1.1 does not read
     w.at(start, MHIT_LEN);
     for (k, text) in &s {
         string_mhod(w, *k, text);
+    }
+    w.close(start);
+}
+
+fn position_mhod(w: &mut W, pos: u32) {
+    w.tag(b"mhod");
+    w.u32(0x18);
+    w.u32(0x2c);
+    w.u32(kind::POSITION);
+    w.zeros(8);
+    w.u32(pos);
+    w.zeros(16);
+}
+
+/// A playlist item: `group` sets the show-header flag at `+0x11`, `id` is the item's group ID at `+0x14`, `track`
+/// the track at `+0x18`, and `parent` the group of the show an episode belongs to at `+0x20`.
+fn mhip(w: &mut W, group: bool, id: u32, track: u32, parent: u32, body: impl FnOnce(&mut W)) {
+    let item = w.0.len();
+    w.tag(b"mhip");
+    w.u32(MHIP_LEN as u32);
+    w.u32(0);
+    w.u32(1);
+    w.u16(if group { 0x100 } else { 0 });
+    w.u16(0);
+    w.u32(id);
+    w.u32(track);
+    w.u32(TIMESTAMP);
+    w.u32(parent);
+    w.at(item, MHIP_LEN);
+    body(w);
+    w.close(item);
+}
+
+/// The podcast playlist, as `0xb5f90` and `0xb62e0` on read it: the podcast flag at `mhyp +0x2a`, and for each
+/// show a group item titled with the show's name, followed by its episodes.
+fn podcast_mhyp(w: &mut W, lib: &Library) {
+    let start = w.0.len();
+    let items: usize = lib.shows.iter().map(|s| 1 + s.episodes.len()).sum();
+    w.tag(b"mhyp");
+    w.u32(MHYP_LEN as u32);
+    w.u32(0);
+    w.u32(1);
+    w.u32(items as u32);
+    w.u8(0);
+    w.zeros(3);
+    w.u32(TIMESTAMP);
+    w.u64(lib.dbid ^ 0x504f_4443);
+    w.u32(0);
+    w.u16(1);
+    w.u16(1); // podcast
+    w.at(start, MHYP_LEN);
+    string_mhod(w, kind::TITLE, "Podcasts");
+    let (mut group, mut pos) = (1000, 0);
+    for show in &lib.shows {
+        group += 1;
+        let header = group;
+        mhip(w, true, header, 0, 0, |w| string_mhod(w, kind::TITLE, &show.name));
+        for id in &show.episodes {
+            group += 1;
+            pos += 1;
+            mhip(w, false, group, *id, header, |w| position_mhod(w, pos));
+        }
     }
     w.close(start);
 }
@@ -170,24 +239,7 @@ fn mhyp(w: &mut W, p: &Playlist) {
     w.at(start, MHYP_LEN);
     string_mhod(w, kind::TITLE, &p.name);
     for (pos, id) in p.track_ids.iter().enumerate() {
-        let item = w.0.len();
-        w.tag(b"mhip");
-        w.u32(MHIP_LEN as u32);
-        w.u32(0);
-        w.u32(1);
-        w.u32(0);
-        w.u32(0);
-        w.u32(*id);
-        w.u32(TIMESTAMP);
-        w.at(item, MHIP_LEN);
-        w.tag(b"mhod");
-        w.u32(0x18);
-        w.u32(0x2c);
-        w.u32(kind::POSITION);
-        w.zeros(8);
-        w.u32(pos as u32 + 1);
-        w.zeros(16);
-        w.close(item);
+        mhip(w, false, 0, *id, 0, |w| position_mhod(w, pos as u32 + 1));
     }
     w.close(start);
 }
@@ -210,7 +262,7 @@ pub fn build(lib: &Library) -> Vec<u8> {
     w.u32(0);
     w.u32(1);
     w.u32(VERSION);
-    w.u32(2); // sections
+    w.u32(if lib.shows.is_empty() { 2 } else { 3 }); // sections
     w.u64(lib.dbid);
     w.u16(2);
     w.at(0, MHBD_LEN);
@@ -219,8 +271,21 @@ pub fn build(lib: &Library) -> Vec<u8> {
         w.u32(LIST_LEN as u32);
         w.u32(lib.tracks.len() as u32);
         w.zeros(LIST_LEN - 12);
-        lib.tracks.iter().for_each(|t| mhit(w, t));
+        for t in &lib.tracks {
+            mhit(w, t, lib.descriptions.iter().find(|(id, _)| *id == t.id).map(|(_, d)| d.as_str()));
+        }
     });
+    // iTunes 4.9 writes the podcast section, type 3, before the plain one, and 3.1.1 reads the first of the two.
+    if !lib.shows.is_empty() {
+        section(&mut w, 3, |w| {
+            w.tag(b"mhlp");
+            w.u32(LIST_LEN as u32);
+            w.u32(lib.playlists.len() as u32 + 1);
+            w.zeros(LIST_LEN - 12);
+            lib.playlists.iter().for_each(|p| mhyp(w, p));
+            podcast_mhyp(w, lib);
+        });
+    }
     section(&mut w, 2, |w| {
         w.tag(b"mhlp");
         w.u32(LIST_LEN as u32);
@@ -244,7 +309,7 @@ mod tests {
     /// Walk the database the way the importer does: by each element's own header and total lengths.
     #[test]
     fn every_element_length_adds_up_and_every_track_is_visible() {
-        let lib = library::build(&Options { tracks: 100, seed: 1, audio: false, audiobooks: true, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false });
+        let lib = library::build(&Options { tracks: 100, seed: 1, audio: false, audiobooks: true, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false });
         let db = build(&lib);
         assert_eq!(u32_at(&db, 8) as usize, db.len());
         assert_eq!(u32_at(&db, 0x14), 2);
@@ -276,5 +341,38 @@ mod tests {
         assert_eq!(p + u32_at(&db, p + 8) as usize, db.len());
         assert_eq!(album_artists, lib.counts().with_album_artist);
         assert!(album_artists > 0 && album_artists < lib.counts().songs);
+    }
+
+    /// The podcast section comes before the plain one, holds the podcast playlist with its flag and each show's
+    /// group, and every description is a kind 14 string on its episode.
+    #[test]
+    fn podcasts_write_a_podcast_section_and_descriptions() {
+        let lib = library::build(&Options { tracks: 10, seed: 1, podcasts: true, ..Options::default() });
+        let db = build(&lib);
+        assert_eq!(u32_at(&db, 0x14), 3);
+        let mut p = MHBD_LEN;
+        let mut kinds = Vec::new();
+        while p < db.len() {
+            kinds.push(u32_at(&db, p + 12));
+            p += u32_at(&db, p + 8) as usize;
+        }
+        assert_eq!(kinds, [1, 3, 2]);
+        let text = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        for (_, d) in &lib.descriptions {
+            let body = text(d);
+            let at = db.windows(body.len()).position(|w| w == body).expect("the description is in the database");
+            assert_eq!(u32_at(&db, at - 0x28 + 12), kind::DESCRIPTION);
+        }
+        assert_eq!(lib.descriptions.len(), 2 + library::HEAP_EPISODES);
+        let show = text(library::SHOW_DESCRIPTIONS);
+        // The show's name is also its episodes' album; the group item's title is the one after an mhip header.
+        let item = (0..db.len() - show.len())
+            .filter(|&at| db[at..].starts_with(&show) && at >= 0x28 + MHIP_LEN)
+            .map(|at| at - 0x28 - MHIP_LEN)
+            .find(|&item| &db[item..item + 4] == b"mhip")
+            .expect("the show has a group item");
+        assert_eq!(db[item + 0x11], 1, "a show is a group");
+        let podcast = db[..item].windows(4).rposition(|w| w == b"mhyp").unwrap();
+        assert_eq!(db[podcast + 0x2a], 1, "the playlist the shows are in is the podcast playlist");
     }
 }

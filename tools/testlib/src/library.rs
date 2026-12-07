@@ -23,6 +23,13 @@ pub const LATE_ALBUM: &str = "Late Arrivals";
 pub const LATE_SONGS: usize = 2;
 /// Late albums with a cover are named this and their number, from 1.
 pub const LATE_COVER_ALBUM: &str = "Late Cover";
+/// With `podcasts`: the episodes' artist, and each show's name and episodes, a title and a description or none.
+pub const PODCAST_ARTIST: &str = "Rainbow Test Podcasts";
+pub const SHOW_DESCRIPTIONS: &str = "Rainbow Cast";
+pub const SHOW_HEAP: &str = "Second Show";
+/// The episodes of [`SHOW_HEAP`], each with a plain description of [`HEAP_DESCRIPTION_CHARS`] characters.
+pub const HEAP_EPISODES: usize = 5;
+pub const HEAP_DESCRIPTION_CHARS: usize = 4000;
 
 /// An album synced after a tool read the library, whose songs carry a picture.
 #[derive(Clone, Debug)]
@@ -134,6 +141,68 @@ pub struct Options {
     /// Give the first artist, the first album and its first two songs the long names in [`LONG_NAMES`], too wide
     /// for a row, leaving everything else as it is without it. Each starts with "Aardvark", so it sorts first.
     pub long_names: bool,
+    /// Add [`podcast_set`]'s shows and episodes after every other track: a podcast section (`mhsd` type 3, as
+    /// iTunes 4.9 writes it) grouping them by show, and each episode's description (kind 14). Every other track,
+    /// name and file is as it is without it.
+    pub podcasts: bool,
+}
+
+/// A podcast show: its name and its episodes' track IDs, in order.
+#[derive(Clone, Debug)]
+pub struct Show {
+    pub name: String,
+    pub episodes: Vec<u32>,
+}
+
+/// One episode of [`podcast_set`]: its show, title and description.
+pub struct Episode {
+    pub show: &'static str,
+    pub title: String,
+    pub description: Option<String>,
+}
+
+/// The episodes `--podcasts` adds. [`SHOW_DESCRIPTIONS`] has three: one with a long description in HTML, with
+/// paragraphs, a line break, bold, a link, entities and an address too wide for a row; one with a short
+/// description; and one with none. [`SHOW_HEAP`] has [`HEAP_EPISODES`], each with a long plain description, so
+/// that what the descriptions take in the heap shows. Words come from their own generator, so the rest of the
+/// library does not change.
+pub fn podcast_set() -> Vec<Episode> {
+    let mut rng = Rng::new(0x504f_4443);
+    let mut sentence = |rng: &mut Rng| {
+        let n = rng.range(6, 14) as usize;
+        let words: Vec<String> = (0..n).map(|i| if i == 0 { word(rng) } else { word(rng).to_lowercase() }).collect();
+        words.join(" ") + "."
+    };
+    let paragraph = |rng: &mut Rng, sentence: &mut dyn FnMut(&mut Rng) -> String, n: usize| {
+        (0..n).map(|_| sentence(rng)).collect::<Vec<_>>().join(" ")
+    };
+    let long = format!(
+        "<p>Welcome to <b>Rainbow Cast</b>, episode one: Tom &amp; Jerry &lt;live&gt;.</p><p>{}</p>\
+         <p>{}<br/>{}</p><p>Links: <a href=\"https://example.com/\">https://example.com/an/address/far/too/wide/for/one/row</a> \
+         and the end.</p>",
+        paragraph(&mut rng, &mut sentence, 6),
+        paragraph(&mut rng, &mut sentence, 4),
+        paragraph(&mut rng, &mut sentence, 3),
+    );
+    let mut set = vec![
+        Episode { show: SHOW_DESCRIPTIONS, title: "Long Description".into(), description: Some(long) },
+        Episode {
+            show: SHOW_DESCRIPTIONS,
+            title: "Short Description".into(),
+            description: Some("A short description.".into()),
+        },
+        Episode { show: SHOW_DESCRIPTIONS, title: "No Description".into(), description: None },
+    ];
+    for i in 0..HEAP_EPISODES {
+        let mut text = String::new();
+        while text.len() < HEAP_DESCRIPTION_CHARS {
+            text += &sentence(&mut rng);
+            text.push(' ');
+        }
+        text.truncate(HEAP_DESCRIPTION_CHARS);
+        set.push(Episode { show: SHOW_HEAP, title: format!("Episode {}", i + 1), description: Some(text) });
+    }
+    set
 }
 
 pub struct Library {
@@ -147,6 +216,9 @@ pub struct Library {
     pub tone_left_only: bool,
     /// With `covers`, one file per album with a cover: its tag, then `song_audio`.
     pub cover_files: Vec<Vec<u8>>,
+    /// With `podcasts`, the shows in the podcast section, and each episode's description by track ID.
+    pub shows: Vec<Show>,
+    pub descriptions: Vec<(u32, String)>,
 }
 
 pub struct Counts {
@@ -376,6 +448,51 @@ pub fn build(opts: &Options) -> Library {
         }
     }
 
+    let mut shows: Vec<Show> = Vec::new();
+    let mut descriptions = Vec::new();
+    if opts.podcasts {
+        for (n, ep) in podcast_set().into_iter().enumerate() {
+            let index = tracks.len();
+            let (length_ms, size) = match &song_audio {
+                Some((bytes, ms)) => (*ms, bytes.len() as u32),
+                None => (song_ms, song_ms * (mp3::BITRATE_KBPS / 8)),
+            };
+            let id = 100 + index as u32;
+            match shows.iter_mut().find(|s| s.name == ep.show) {
+                Some(s) => s.episodes.push(id),
+                None => shows.push(Show { name: ep.show.to_string(), episodes: vec![id] }),
+            }
+            if let Some(d) = ep.description {
+                descriptions.push((id, d));
+            }
+            tracks.push(Track {
+                id,
+                dbid: rng.next(),
+                title: ep.title,
+                artist: PODCAST_ARTIST.to_string(),
+                album: ep.show.to_string(),
+                album_artist: None,
+                sort_artist: None,
+                sort_album_artist: None,
+                composer: None,
+                genre: "Podcast".to_string(),
+                year: 2026,
+                track_number: n as u32 + 1,
+                track_count: 0,
+                compilation: false,
+                length_ms,
+                size,
+                bitrate_kbps,
+                sample_rate,
+                folder: index % FOLDERS,
+                file_name: format!("T{index:06}.{ext}"),
+                media: Media::Song,
+                wav,
+                cover: None,
+            });
+        }
+    }
+
     if opts.audiobooks {
         let set = mp4::standard_set();
         for (i, book) in set.iter().enumerate() {
@@ -417,6 +534,7 @@ pub fn build(opts: &Options) -> Library {
     let songs: Vec<u32> = tracks
         .iter()
         .filter(|t| t.media == Media::Song && !late.contains(&t.id) && !late_first.contains(&t.id))
+        .filter(|t| !shows.iter().any(|s| s.episodes.contains(&t.id)))
         .map(|t| t.id)
         .collect();
     if !songs.is_empty() {
@@ -434,6 +552,8 @@ pub fn build(opts: &Options) -> Library {
         tone_hz: opts.tone_hz,
         tone_left_only: opts.tone_left_only,
         cover_files,
+        shows,
+        descriptions,
     }
 }
 
@@ -478,6 +598,13 @@ impl Library {
                 (None, None) => "none".to_string(),
             },
         );
+        for show in &self.shows {
+            s += &format!("podcast: {} episodes={}\n", show.name, show.episodes.len());
+        }
+        if !self.descriptions.is_empty() {
+            let units: usize = self.descriptions.iter().map(|(_, d)| d.encode_utf16().count()).sum();
+            s += &format!("podcast descriptions: {} units={}\n", self.descriptions.len(), units);
+        }
         if !self.cover_files.is_empty() {
             s += &format!("albums with covers: {}\n", self.cover_files.len());
         }

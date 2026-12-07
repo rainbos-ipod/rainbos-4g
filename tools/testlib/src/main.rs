@@ -33,12 +33,16 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
                         the same with MP4 songs holding <file> in covr, which hold no audio and do not play
   --long-names          give the first artist, the first album and its first two songs names too wide for a
                         row, each starting with Aardvark so that it sorts first
+  --podcasts            add two podcast shows of eight episodes after the other tracks, in a podcast section,
+                        with descriptions: long HTML, short, none, and five long plain ones
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
   --cluster-bytes <n>   FAT32 cluster size (default 4096)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
   --manifest <file>     also write the summary to <file>
   --db <file>           also write the iTunesDB on its own to <file>
   --add <path>=<file>   also put <file> on the volume at <path>, such as RainbOS/hello.txt
+  --itunesdb <file>     put <file> on the volume as the iTunesDB in place of the generated one, such as a copy
+                        of a player's; the manifest still describes the generated library
 
 The m4b form writes one audiobook file on its own, for checking with a decoder. The cat form prints a file from
 a disk image's volume, such as one the firmware wrote to in the emulator; names match without regard to case.
@@ -69,10 +73,11 @@ fn run() -> Result<(), String> {
         _ => {}
     }
     let mut opts = ImageOptions {
-        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false },
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false },
         cluster_bytes: 4096,
         volume_mib: 0,
         files: Vec::new(),
+        database: None,
     };
     let (mut out, mut manifest, mut db, mut tracks) = (None, None, None, None);
     let mut it = args.iter();
@@ -95,6 +100,7 @@ fn run() -> Result<(), String> {
             "--covers" => opts.library.covers = true,
             "--late-album" => opts.library.late_album = true,
             "--long-names" => opts.library.long_names = true,
+            "--podcasts" => opts.library.podcasts = true,
             "--late-cover" | "--late-cover-m4a" => {
                 let file = val()?;
                 let picture = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
@@ -105,6 +111,10 @@ fn run() -> Result<(), String> {
             "--volume-mib" => opts.volume_mib = num(&val()?)?,
             "--manifest" => manifest = Some(PathBuf::from(val()?)),
             "--db" => db = Some(PathBuf::from(val()?)),
+            "--itunesdb" => {
+                let file = val()?;
+                opts.database = Some(std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?);
+            }
             "--add" => {
                 let v = val()?;
                 let (path, file) = v.split_once('=').ok_or(format!("--add takes <path>=<file>, not {v}"))?;
