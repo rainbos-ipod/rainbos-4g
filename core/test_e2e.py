@@ -20,7 +20,7 @@ to Music through the core, goes to the end of Music
 and chooses hello's item; a ninth does the same with French chosen. A tenth boots a disk holding
 research/0046-setting-item, which adds an On/Off item to Settings, chooses the item once, and reads back the file
 it saves. Two more open About on the plain disk: one with stock firmware, which reads 3.1.1, and one with a core
-built with a release's version, which reads RainbOS 0.1 (3.1.1). Needs Apple's
+built with a release's version, which reads RainbOS 0.1. Needs Apple's
 Firmware-4.3.1.1, which is not in this repository, and built copies of rainbow-emu, the installer and testlib.
 paths.py finds them, through these variables:
 
@@ -103,13 +103,13 @@ HELLO_VERSION = re.escape(json.loads((REPO / "extensions/hello/extension.json").
 # A site the core hooks: the resource lookup's exit, and the instruction stock holds there.
 CORE_SITE, CORE_SITE_STOCK = next((site, word) for site, word, stub, _ in HOOKS if stub == "hook_resource")
 # The About screen's Version row, rows 93 to 107 of the screen: the SHA-256 of the pixels, each recorded from a run
-# whose screenshot was checked by eye. Only the hashes are kept. Stock reads 3.1.1; the core reads RainbOS, its
-# version and Apple's in brackets, "dev" when built without a release's version; hello replaces it with Hello. The
-# core's text is too wide for the row beside Apple's label, so Apple shortens the label to "V." or "...".
+# whose screenshot was checked by eye. Only the hashes are kept. Stock reads 3.1.1; the core reads RainbOS and its
+# version, "dev" when built without a release's version; hello replaces it with Hello. Each keeps the label
+# "Version" whole.
 VERSION_ROWS = range(93, 108)
 VERSION_ROW_STOCK = "5ca47847bce6c1664b74c17de28c764641b074ab454157a742829f3b85112d75"
-VERSION_ROW_DEV = "c27837a75b18c86e83721530725577d3d6d5a1bacaaec826d8e99b70c2c5c4f0"
-VERSION_ROW_RELEASE = "8eb472e95033685b53a6b8c30a2b1abc4ec8b8c28a1d8e300dcd73eaa6e54014"
+VERSION_ROW_DEV = "54418eaf2226f2339ca220252f701a9869f356ae2232c52676a02d7b4e446191"
+VERSION_ROW_RELEASE = "da6982097535c4b33ca0f0d48d2f83c3567df97e76bb3cf17fbd78c2f9cd64eb"
 VERSION_ROW_HELLO = "c8520aa6ce931963a98cf5874297457a06d55fe59df822f8bdacef8ca40c4ff8"
 # The release version the release run's core is built with.
 RELEASE_VERSION = "0.1"
@@ -295,7 +295,7 @@ class CoreInEmulator(unittest.TestCase):
     def test_nothing_is_written_on_external_power_where_a_host_may_have_the_volume(self):
         self.assertIsNone(self.reports["usb"], self.reports["usb"])
 
-    def test_the_about_screen_shows_rainbos_with_the_cores_version_and_apples(self):
+    def test_the_about_screen_shows_rainbos_and_the_cores_version(self):
         self.assertEqual(version_row(self.about("stock")), VERSION_ROW_STOCK)
         self.assertEqual(version_row(self.about("plain")), VERSION_ROW_DEV)
         self.assertEqual(version_row(self.about("release")), VERSION_ROW_RELEASE)

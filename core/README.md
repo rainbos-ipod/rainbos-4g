@@ -117,11 +117,12 @@ core is about 20 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the in
 `0x367800` on a player that still has Apple's layout.
 
 **The version on About.** The core hooks `0x766c4`, where the About screen has formatted Apple's version as a C
-string, and makes the Version row read `RainbOS <version> (3.1.1)`, Apple's version in brackets (ticket 0115). The
+string, and makes the Version row read `RainbOS <version>` in its place (ticket 0115). The
 version is built into the core: `tools/release.py` passes its own with `--version`, so a release reads
-`RainbOS 0.1 (3.1.1)`, and a build without it reads `RainbOS dev (3.1.1)`. Safe boot shows the same row, since it is
-the core's. The text is wider than the row leaves beside Apple's label, so Apple shortens the label "Version" to
-"V." or "...". A different version is a different core, so the installer rewrites the firmware for it.
+`RainbOS 0.1`, and a build without it reads `RainbOS dev`. Safe boot shows the same row, since it is the core's.
+Apple's version is left out so that the label "Version" stays whole: with it, the text was too wide and Apple cut
+the label to "...". For the same reason `--version` takes up to 4 characters: in the emulator "RainbOS 0.10" and "RainbOS 1.0.1" leave
+the label whole, and "RainbOS 10.10" cuts it to "Vers...". A different version is a different core, so the installer rewrites the firmware for it.
 
 `build_ext.py` builds an extension folder into `build/ext/<name>.rbx`; see [Extensions](#extensions). Both
 builders give the same bytes for the same sources and stock binary.
@@ -145,7 +146,7 @@ with a core built with `--version 0.1`.
 The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after the seventh run, back off each disk with
 `testlib cat`, checks that the reports keep ticking after the presses, that `load.txt` holds the three
 `chosen` lines and that the next boot keeps both files whole, checks the About screen's Version row in each run against hashes recorded from runs checked by eye: stock's
-`3.1.1`, the core's `RainbOS dev (3.1.1)` and `RainbOS 0.1 (3.1.1)`, the same with Menu and Play held, and `Hello`
+`3.1.1`, the core's `RainbOS dev` and `RainbOS 0.1`, the same with Menu and Play held, and `Hello`
 with hello loaded, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
 and testlib; `paths.py` finds them and names the variables that override each path. A run takes about 10 s.
 

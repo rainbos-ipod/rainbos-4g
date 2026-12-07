@@ -48,7 +48,7 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 
 ## Contents today
 
-- [`core/`](core/): the RainbOS core: About's Version row reading "RainbOS 0.1 (3.1.1)", a safe-boot check, a heap report on the data volume, the extension
+- [`core/`](core/): the RainbOS core: About's Version row reading "RainbOS 0.1", a safe-boot check, a heap report on the data volume, the extension
   loader, extension strings, menu items, Settings items and lists, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
 - [`sdk/`](sdk/): the extension interface: `rainbos.h`, the API, and `apple.ld`, the symbol file of Apple's
   functions and the named hook sites.
@@ -77,7 +77,7 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   six at a time, with each suite's output in `build/regress/`; `-j` sets how many at once.
 - [`tools/release.py`](tools/release.py): builds the core and every extension into `build/release/`, the folder
   the installer reads: `release.json`, the core's patch with the release's version built in for the About screen
-  (a build of the core alone reads "RainbOS dev (3.1.1)"), and each extension's `.rbx` beside its `extension.json`.
+  (a build of the core alone reads "RainbOS dev"), and each extension's `.rbx` beside its `extension.json`.
   Each `extension.json` carries its `version` and what the installer's screen shows: `display_name`,
   `description`, `where`, and optionally `menu_item`, `developer` (hello) and `conflicts`; the tool's docstring
   describes them. See [Extension versions](#extension-versions).

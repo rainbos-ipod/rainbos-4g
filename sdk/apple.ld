@@ -64,7 +64,7 @@ apple_record_artist  = 0x78604;  /* (record, &text, &units): the record's artist
  * lookup's exit, 0x755d8, and serves extensions' strings and menu items through the API instead. It holds Apple's
  * Artists count at 0xe049c, and the browse object's row text word 0x262fc, for the lists it opens for extensions.
  * It holds 0x766c4, where the About screen's version has just been formatted as a C string at sp + 4, and makes it
- * "RainbOS 0.1 (3.1.1)" (ticket 0115). */
+ * "RainbOS 0.1" (ticket 0115). */
 site_about_version_counted = 0x766d4; /* About's version has been copied to a counted string at sp + 0x68, its
                                    length in the first byte and at most 255 characters, for 0x47e38 to convert
                                    for the screen; mov r1, r4 */

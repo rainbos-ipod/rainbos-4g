@@ -11,8 +11,8 @@ It also rewrites two shuffle bugs in place and branches over three of Apple's li
 Playing list's order caches, each write carrying the SHA-256 of the stock bytes it replaces.
 With --stock, the build also checks those instructions against the stock binary itself.
 
-The About screen's Version row reads "RainbOS <version> (3.1.1)", Apple's version in brackets. tools/release.py
-passes the release's version with --version; a developer build without it reads "RainbOS dev (3.1.1)". The version
+The About screen's Version row reads "RainbOS <version>" in place of Apple's 3.1.1. tools/release.py passes the
+release's version with --version; a developer build without it reads "RainbOS dev". The version
 is part of the core, so cores built with different versions differ.
 """
 
@@ -49,7 +49,7 @@ HOOKS = [
 ]
 # What the About screen calls a core built without a release's version.
 DEV_VERSION = "dev"
-VERSION_RE = re.compile(r"[0-9A-Za-z.\-]{1,16}")
+VERSION_RE = re.compile(r"[0-9A-Za-z.\-]{1,4}")
 
 
 # --- Shuffle fixes (ticket 0083) ---
@@ -347,7 +347,7 @@ def main():
     ap.add_argument("--out", type=Path, default=REPO / "build" / "core")
     a = ap.parse_args()
     if not VERSION_RE.fullmatch(a.version):
-        sys.exit(f"--version {a.version!r}: up to 16 letters, digits, dots and hyphens")
+        sys.exit(f"--version {a.version!r}: up to 4 letters, digits, dots and hyphens, so the About row keeps its label whole")
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
 
@@ -429,7 +429,7 @@ def main():
                        "each WAV track's last 1,152 frames, and fixes for long audiobooks: version 1 mdhd, exact "
                        "seek positions, chapter times at any timescale and up to 1,024 chapters, a Now Playing "
                        "list that costs 20 bytes a track less, and About's Version row reading "
-                       f"\"RainbOS {a.version} (3.1.1)\" (tickets 0033, 0035, 0054, 0083, 0069, 0077, 0071, 0095 "
+                       f"\"RainbOS {a.version}\" (tickets 0033, 0035, 0054, 0083, 0069, 0077, 0071, 0095 "
                        "and 0115).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,

@@ -1505,25 +1505,14 @@ void core_boot(u32 driver)
 #ifndef RAINBOS_VERSION
 #define RAINBOS_VERSION "dev"
 #endif
-#define ABOUT_VERSION_BYTES 100
 
-/* Called from hook_about_version with Apple's version, "3.1.1", formatted in its buffer of 100 bytes; makes it
- * "RainbOS <version> (3.1.1)". */
+/* Called from hook_about_version with Apple's version, "3.1.1", formatted in its buffer of 100 bytes; replaces it
+ * with "RainbOS <version>", short enough that Apple's "Version" label stays whole beside it. */
 void core_about_version(char *text)
 {
-    static const char prefix[] = "RainbOS " RAINBOS_VERSION " (";
-    const u32 p = sizeof prefix - 1;
-    u32 n = 0;
-    while (n < ABOUT_VERSION_BYTES - 1 && text[n])
-        n++;
-    if (p + n + 2 > ABOUT_VERSION_BYTES)
-        n = ABOUT_VERSION_BYTES - 2 - p;
-    text[p + n] = ')';
-    text[p + n + 1] = 0;
-    for (u32 i = n; i-- > 0;)
-        ((volatile char *)text)[p + i] = text[i];
-    for (u32 i = 0; i < p; i++)
-        text[i] = prefix[i];
+    static const char version[] = "RainbOS " RAINBOS_VERSION;
+    for (u32 i = 0; i < sizeof version; i++)
+        text[i] = version[i];
 }
 
 /* Apple's Artists count, 0xe0498, as an Artists list opens: no extension list shows from here on. */
