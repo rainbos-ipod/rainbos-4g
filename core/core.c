@@ -1552,12 +1552,18 @@ void core_boot(u32 driver)
 #endif
 
 /* Called from hook_about_version with Apple's version, "3.1.1", formatted in its buffer of 100 bytes; replaces it
- * with "RainbOS <version>", short enough that Apple's "Version" label stays whole beside it. */
+ * with "RainbOS <version>", or "RainbOS safe" after a safe boot (ticket 0138), short enough that Apple's "Version"
+ * label stays whole beside it. */
 void core_about_version(char *text)
 {
     static const char version[] = "RainbOS " RAINBOS_VERSION;
-    for (u32 i = 0; i < sizeof version; i++)
-        text[i] = version[i];
+    static const char safe[] = "RainbOS safe";
+    init();
+    const char *row = state.safe_boot ? safe : version;
+    u32 i = 0;
+    do
+        text[i] = row[i];
+    while (row[i++]);
 }
 
 /* Apple's Artists count, 0xe0498, as an Artists list opens: no extension list shows from here on. */
