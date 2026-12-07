@@ -1,0 +1,12 @@
+{
+  "name": "np-chapter",
+  "version": "0.1",
+  "display_name": "Now Playing chapter (research)",
+  "description": "Research stub for ticket 0137.",
+  "where": "Now Playing",
+  "sources": ["np_chapter.c"],
+  "hooks": [
+    {"site": "np_string", "handler": "on_np_string"},
+    {"site": "view_draw", "handler": "on_view_draw"}
+  ]
+}
