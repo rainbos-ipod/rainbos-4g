@@ -1,0 +1,6 @@
+runs/
+one/
+*.m4b
+*.mp3
+*.img
+__pycache__/
