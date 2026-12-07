@@ -70,7 +70,8 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   `up-next` adds Play Next and Play Last to a hold of Select on a song, album or artist, and an Up Next list to Music, with
   its own end-to-end test.
   `long-names` scrolls the highlighted row of a music list when its name is too wide, with its own end-to-end test.
-  `descriptions` gives back the heap 3.1.1 spends on podcast descriptions, with its own end-to-end test.
+  `descriptions` gives back the heap 3.1.1 spends on podcast descriptions and shows an episode's description from
+  a hold of Select, with its own end-to-end test.
   `quick-scroll` shows a large letter when the wheel spins fast in Songs, Artists, Albums, Genres and Composers, and
   each step of the wheel then jumps a letter, with its own end-to-end test.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
