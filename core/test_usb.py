@@ -18,8 +18,14 @@ for 5 s, unplugging it and waiting 5 s more:
 - all: the core with every extension, which then opens Now Playing on a song whose album has art.
 - art: the same Now Playing on the same disk with no USB connection, for comparison.
 
-Each run of the three reaches the point where disk mode has unmounted the data volume, 0xbb854, once. Album Art
+Four more play music before the cable goes in (ticket 0123): the core alone and the core with every extension each
+play a song for 5 s and plug USB in with it playing, or paused a second before. They leave it in for 12 s, unplug,
+and press Play, which plays again from the menus.
+
+Each run but art reaches the point where disk mode has unmounted the data volume, 0xbb854, once. Album Art
 kept covers.bin open, so before ticket 0117 disk mode waited for it forever and the computer never saw the disk.
+After music has played, stock on this library sleeps about a second at a time between plugging in and the end of
+the unmount, 7 to 8 s in all, where the core takes about 1.2 s; a 5 s connection ends before stock's unmount does.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and the installer for covers.bin.
 Everything it writes goes under build/usb.
@@ -64,6 +70,15 @@ SCRIPT = BOOT + USB
 SCRIPT_ALL = BOOT + USB + NOW_PLAYING + "screenshot np-after.png\n"
 # The same Now Playing with no USB connection.
 SCRIPT_ART = BOOT + NOW_PLAYING + "screenshot np.png\n"
+# Ticket 0123: a song plays for 5 s, playing on or paused, and then the cable goes in for 12 s. After unplugging, Play
+# plays again. Songs is Music's fourth row with the core alone.
+PLAYED = {"core": OPEN + TOP + "turn 18\nwait 300ms\n", "all": OPEN + TOP + "turn 24\nwait 300ms\n"}
+PLAY_SONG = OPEN + TOP + "turn 9\nwait 300ms\npress select\nwait 5s\n"
+PAUSE = "press play\nwait 1s\n"
+USB_PLAYED = ("usb plug\nwait 12s\nusb unplug\nwait 5s\nscreenshot unplugged.png\npress play\nwait 2s\n"
+              "screenshot replay.png\nwait 1s\nscreenshot replay2.png\n")
+PLAYED_RUNS = {f"{ext}-{how}": BOOT + songs + PLAY_SONG + (PAUSE if how == "paused" else "") + USB_PLAYED
+               for ext, songs in PLAYED.items() for how in ("playing", "paused")}
 # Now Playing's art, at (4, 39), and the three lines beside it.
 ART_ROWS = range(39, 87)
 WHITE = 0xff
@@ -73,7 +88,7 @@ BELOW_TITLE = range(20, 128)
 
 class UsbInEmulator(unittest.TestCase):
     RUNS = ("stock", "core", "all")
-    SCRIPTS = {"all": "script-all.txt", "art": "script-art.txt"}
+    SCRIPTS = {"all": "script-all.txt", "art": "script-art.txt", **{n: f"script-{n}.txt" for n in PLAYED_RUNS}}
 
     @classmethod
     def setUpClass(cls):
@@ -109,12 +124,14 @@ class UsbInEmulator(unittest.TestCase):
         (WORK / "script.txt").write_text(SCRIPT)
         (WORK / "script-all.txt").write_text(SCRIPT_ALL)
         (WORK / "script-art.txt").write_text(SCRIPT_ART)
+        for name, script in PLAYED_RUNS.items():
+            (WORK / f"script-{name}.txt").write_text(script)
 
         def start(name):
             out = WORK / name
             shutil.rmtree(out, ignore_errors=True)
             out.mkdir()
-            disk = WORK / ("disk-plain.img" if name in ("stock", "core") else "disk-all.img")
+            disk = WORK / ("disk-plain.img" if name.split("-")[0] in ("stock", "core") else "disk-all.img")
             script = WORK / cls.SCRIPTS.get(name, "script.txt")
             return subprocess.Popen(
                 [str(EMU), "--firmware", str(STOCK if name == "stock" else area), "--disk", str(disk),
@@ -123,7 +140,7 @@ class UsbInEmulator(unittest.TestCase):
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
         cls.logs, cls.loads = {}, {}
-        runs = {name: start(name) for name in (*cls.RUNS, "art")}
+        runs = {name: start(name) for name in (*cls.RUNS, "art", *PLAYED_RUNS)}
         for name, p in runs.items():
             output = p.communicate()[0]
             log = WORK / name / "run.log"
@@ -166,6 +183,20 @@ class UsbInEmulator(unittest.TestCase):
         for name in self.RUNS:
             with self.subTest(name):
                 self.assertEqual(self.logs[name].count(f"CPU at {UNMOUNTED}"), 1)
+
+    def test_after_playing_music_disk_mode_unmounts_the_data_volume_once(self):
+        for name in PLAYED_RUNS:
+            with self.subTest(name):
+                self.assertEqual(self.logs[name].count(f"CPU at {UNMOUNTED}"), 1)
+
+    def test_after_playing_music_and_unplugging_play_plays_again(self):
+        for name in PLAYED_RUNS:
+            with self.subTest(name):
+                self.assertEqual(self.screen(name, "unplugged.png", BELOW_TITLE),
+                                 self.screen("core" if name.startswith("core") else "all", "menu.png", BELOW_TITLE))
+                # Now Playing, whose song and time move on.
+                self.assertNotEqual(self.screen(name, "replay.png"), self.screen(name, "unplugged.png"))
+                self.assertNotEqual(self.screen(name, "replay2.png"), self.screen(name, "replay.png"))
 
     def test_album_art_shows_the_art_again_after_unplugging(self):
         self.assertIn("album-art: Now Playing shows art from covers.bin", self.loads["all"])
