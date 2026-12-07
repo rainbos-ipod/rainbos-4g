@@ -98,16 +98,14 @@ def patch(img, index, info):
     struct.pack_into("<II", img, mhit + 0x38, info["kbps"], info["rate"] << 16)
 
 
-def build(out, songs, testlib=TESTLIB, extra=()):
-    """Writes the image `out` holding `songs`, a list of MP4 file paths, in that order, and testlib's options
-    `extra`, such as more --add files."""
+def build(out, songs, testlib=TESTLIB):
+    """Writes the image `out` holding `songs`, a list of MP4 file paths, in that order."""
     out, songs = Path(out), [Path(s) for s in songs]
     hello = out.with_suffix(".hello.txt")
     hello.write_bytes(b"hello, player\n")
     add = ["--add", f"RainbOS/hello.txt={hello}"]
     for i, s in enumerate(songs):
         add += ["--add", f"iPod_Control/Music/F{i % 50:02}/T{i:06}.m4a={s}"]
-    add += [str(x) for x in extra]
     subprocess.run([testlib, "--tracks", str(len(songs)), "--audio", *add, "--out", out], check=True,
                    stdout=subprocess.DEVNULL)
     img = bytearray(out.read_bytes())

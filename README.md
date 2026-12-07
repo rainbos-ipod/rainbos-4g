@@ -74,8 +74,6 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   a hold of Select, with its own end-to-end test.
   `quick-scroll` shows a large letter when the wheel spins fast in Songs, Artists, Albums, Genres and Composers, and
   each step of the wheel then jumps a letter, with its own end-to-end test.
-  `flash-cache` makes a flash disk's read-ahead cache 8 MiB instead of Apple's 32 MiB, which frees about 16 MB of
-  heap, and leaves a hard disk's alone; `core/test_memory.py` tests it.
   `chapters` adds Chapters to a hold of Select on an episode, book or song with chapters, which lists them by time
   and name and plays from the one chosen, with its own end-to-end test.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.

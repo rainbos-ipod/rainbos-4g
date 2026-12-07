@@ -42,9 +42,8 @@ a crash screen. The core does twelve things.
   IDENTIFY reply in the ATA device object at `*0x1041fb90`. A disk is a hard disk when the model names Toshiba,
   Samsung or Hitachi or has a word starting `MK`, `HS`, `HTC`, `HTS` or `HMS` and a digit, unless the model or
   revision says iFlash; any other disk is flash, as RepriseOS decides on the Classic. The core names the disk in the
-  report. The core leaves the cache's size to Apple on every disk. The [`flash-cache`](../extensions/flash-cache/)
-  extension, which a player can leave out, applies the same rule and makes flash ask for 32 blocks, which frees
-  about 16 MB of heap
+  report. The core leaves the cache's size to Apple on every disk. A smaller cache for flash was tried as an
+  extension and withdrawn
   ([ticket 0131](../../rainbow-ipod-installer/issues/features/0131-the-smaller-flash-cache-as-an-extension-in-the-emulator.md)).
 - **One file read.** It reads `RainbOS\hello.txt` from the data volume through Apple's file layer, open, read and
   close, and copies the first 48 bytes into the report.
@@ -163,15 +162,10 @@ the resume are honoured, that the sample taken at the press is written with no e
 disk off no report powers it on while the music plays, and that a sample taken meanwhile is written after it. It
 takes about 40 s.
 
-`test_memory.py` boots rainbow-emu with `--disk-kind flash` and with the default hard disk on 100 tracks, with the
-core alone and with the `flash-cache` extension, and checks that the report names each disk. The core alone keeps
-Apple's 95 blocks on both. With `flash-cache`, flash gets 32 blocks and 17.5 MB or more free at the menus, a hard
-disk keeps Apple's, and flash in safe boot, which loads no extension, keeps Apple's. A sixth run plays a 12.7 MB AAC
-song with `moov` after `mdat` on flash with `flash-cache`, laid out as the files that restarted the player in ticket
-0057, scrubbed past its first 8 MiB, where it must keep playing sound. `research/0057-flash-cache/song_image.py`
-builds that song's disk; the song is encoded with macOS's `afconvert`, and its run is skipped without it. It takes
-about a minute and a half. The audiobook and 30,000-track runs ticket 0037 had for the smaller cache are in commit
-`0cd1000`.
+`test_memory.py` boots rainbow-emu with `--disk-kind flash`, with the default hard disk, and with flash in safe
+boot, on 100 tracks, and checks that the report names each disk and that every one keeps Apple's 95 blocks. It takes
+about a minute. The flash-cache runs it had for ticket 0037 are in commit `0cd1000`; the tools that built their song
+are in `research/0057-flash-cache`.
 
 `test_eq.py` boots stock 3.1.1 and the core on 5-track `testlib` disks whose songs are 100 Hz, 1 kHz and 10 kHz
 sines at -6 dBFS, chooses a row of Settings > EQ, plays the first song and records 3 s of the I2S output with
