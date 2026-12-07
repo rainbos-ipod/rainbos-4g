@@ -28,6 +28,17 @@ extern u32 apple_resource(u32 type, int id);
 /* eq.c */
 extern int core_eq_fast_init(void);
 
+/* audio.c */
+extern int core_add_audio(unsigned order, rainbos_audio stage);
+
+/* crash.c */
+extern void crash_boot(void (*log)(const char *));
+extern void crash_poll(void);
+extern void crash_loaded(u32 base, u32 bytes, const char *file, u32 file_bytes, u32 file_sum);
+extern int crash_skipped(const char *file, u32 bytes, u32 sum);
+extern u32 crash_sum(const void *data, u32 bytes, u32 sum);
+#define CRASH_SUM_START 2166136261u
+
 /* hooks.S */
 extern void core_sync_code(void);
 extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displaced[], ext_trampoline_return[],
@@ -834,7 +845,7 @@ static void counted_free(void *block);
 static const struct rainbos_api api = {
     RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
     api_register_string, api_add_menu_item, api_register_value, api_add_setting,
-    list_open, list_redraw, list_close, api_alloc, counted_free, api_replace_resource,
+    list_open, list_redraw, list_close, api_alloc, counted_free, api_replace_resource, core_add_audio,
 };
 
 /* Formats v at p, for log lines written outside the boot task, which must not share `line`. */
@@ -1084,8 +1095,8 @@ static void put_site(const struct rbx_hook *h)
     put_hex(h->address);
 }
 
-/* Starts a refusal's log line with its reason, one of a fixed list: damaged, api, duplicate, taken, differs or
- * memory. The detail follows. */
+/* Starts a refusal's log line with its reason, one of a fixed list: damaged, api, duplicate, taken, differs,
+ * memory or crashed. The detail follows. */
 static void refuse(const char *name, const char *reason)
 {
     put("refuse ");
@@ -1254,6 +1265,18 @@ static void load_extension(const char *name)
         end_log();
         return;
     }
+    u32 file_bytes = sizeof h + rest, file_sum = crash_sum(file, rest, crash_sum(&h, sizeof h, CRASH_SUM_START));
+    if (version.magic == RBX_VERSION_MAGIC) {
+        file_bytes += sizeof version;
+        file_sum = crash_sum(&version, sizeof version, file_sum);
+    }
+    if (crash_skipped(name, file_bytes, file_sum)) {
+        counted_free(file);
+        refuse(name, "crashed");
+        put("it crashed the player (RainbOS\\crash.txt); a changed file loads again");
+        end_log();
+        return;
+    }
     const struct rbx_hook *hooks = (const struct rbx_hook *)file;
     const u32 *relocs = (const u32 *)(file + h.n_hooks * RBX_HOOK_BYTES);
     const u8 *image = file + h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4;
@@ -1340,6 +1363,7 @@ static void load_extension(const char *name)
     exts[me].block_bytes = bytes;
     exts[me].before_cache = !cache_blocks();
     n_exts = me + 1;
+    crash_loaded(base, bytes, exts[me].file, file_bytes, file_sum);
 
     core_sync_code();
     ((void (*)(const struct rainbos_api *))(base + h.init))(&api);
@@ -1492,6 +1516,7 @@ void core_boot(u32 driver)
     boot();
     if (!core_eq_fast_init())
         api_log("eq: fast RAM at 0x40000434 does not hold the core's filter passes; the EQ runs them from SDRAM");
+    crash_boot(api_log);
     load_extensions();
     menus_ready = 1;
     report_memory();
@@ -1537,6 +1562,7 @@ void core_import(void)
  * driver never ran, nothing is written. */
 void core_event(void)
 {
+    crash_poll();
     init();
     if (!state.booted)
         return;

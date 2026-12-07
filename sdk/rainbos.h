@@ -1,11 +1,11 @@
-/* The RainbOS 4G extension interface, API 1.5. An extension includes this header, binds Apple's functions through
+/* The RainbOS 4G extension interface, API 1.6. An extension includes this header, binds Apple's functions through
  * the symbol file apple.ld, and is packed by core/build_ext.py into a container the core loads at boot. */
 
 #ifndef RAINBOS_H
 #define RAINBOS_H
 
 #define RAINBOS_API_MAJOR 1
-#define RAINBOS_API_MINOR 5
+#define RAINBOS_API_MINOR 6
 
 typedef unsigned int rainbos_u32;
 
@@ -59,6 +59,17 @@ struct rainbos_list {
     /* The list has gone, by Menu, close_list or any other way out; or 0. */
     void (*closed)(void);
 };
+
+/* API 1.6. An audio stage: the core runs it on each output slot, `count` stereo frames at `frames`, each a word with
+ * the left 16-bit sample in its low half and the right in its high half, final at the output rate after Apple's EQ,
+ * on the CPU's output worker; the stage works on them in place. Returning nonzero ends the chain for the slot: each
+ * stage after it is called with `count` 0, so that one that keeps a history of the signal can drop it. */
+typedef int (*rainbos_audio)(rainbos_u32 *frames, rainbos_u32 count);
+
+/* Where the project's stages run in the chain, lowest first: what changes the sound before Mono Audio makes it one
+ * signal, and what spreads it between the ears after. */
+#define RAINBOS_AUDIO_MONO 50
+#define RAINBOS_AUDIO_CROSSFEED 60
 
 /* The services the core gives an extension. Within a major version entries are only ever added at the end. */
 struct rainbos_api {
@@ -115,6 +126,10 @@ struct rainbos_api {
      * go away. Call it from rainbos_init: Apple reads most resources when boot builds its screens, after the
      * extensions load. */
     int (*replace_resource)(rainbos_u32 type, int id, const void *stock, const void *data);
+    /* API 1.6. Adds an audio stage to the chain at `order`, one of the RAINBOS_AUDIO_ numbers; stages with the same
+     * number run in the order they were added. Call it from rainbos_init. Returns 0, or -1 when the core's table of
+     * 8 is full. */
+    int (*add_audio)(unsigned order, rainbos_audio stage);
 };
 
 /* The core calls this once, after loading the extension and before installing its hooks. */
