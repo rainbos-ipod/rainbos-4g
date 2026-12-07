@@ -28,6 +28,9 @@ extern u32 apple_resource(u32 type, int id);
 /* eq.c */
 extern int core_eq_fast_init(void);
 
+/* audio.c */
+extern int core_add_audio(unsigned order, rainbos_audio stage);
+
 /* crash.c */
 extern void crash_boot(void (*log)(const char *));
 extern void crash_poll(void);
@@ -842,7 +845,7 @@ static void counted_free(void *block);
 static const struct rainbos_api api = {
     RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
     api_register_string, api_add_menu_item, api_register_value, api_add_setting,
-    list_open, list_redraw, list_close, api_alloc, counted_free, api_replace_resource,
+    list_open, list_redraw, list_close, api_alloc, counted_free, api_replace_resource, core_add_audio,
 };
 
 /* Formats v at p, for log lines written outside the boot task, which must not share `line`. */

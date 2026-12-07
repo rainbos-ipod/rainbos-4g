@@ -60,6 +60,7 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   for albums synced since on the player with Update Album Art in Settings, with its own end-to-end test.
   `crossfeed` mixes some of each channel into the other for headphones, switched in Settings, with its own
   end-to-end test.
+  `mono-audio` plays both channels mixed together in each ear, switched in Settings, with its own end-to-end test.
   `album-mix` adds Album Mix to Settings, which with Shuffle set to Albums plays each album together with its songs
   shuffled, with its own end-to-end test.
   `custom-eq` adds a Custom preset to Settings > EQ, whose five bands a person sets on a Custom EQ list in Settings,
@@ -101,5 +102,6 @@ numbers, so `1.10` is newer than `1.9`.
 [`tools/release-record.json`](tools/release-record.json), and rewrites it after each release it makes. Commit it
 with the release's version bumps. The tool refuses a release where an extension's `.rbx` differs from the record's
 and its version doesn't, or where a version went down, naming each, and then writes nothing. The builds are
-reproducible, so an unchanged extension builds the same bytes; a new compiler changes every `.rbx`, and then,
-after checking nothing else changed, delete the record and run the tool again. `--record` points it elsewhere.
+reproducible, so an unchanged extension builds the same bytes; a new compiler changes every `.rbx`, and so does a
+new API minor in `sdk/rainbos.h`, which every header carries; then, after checking nothing else changed, delete the
+record and run the tool again. API 1.6 (ticket 0107) did so: only each header's minor changed. `--record` points it elsewhere.
