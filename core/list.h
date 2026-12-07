@@ -19,6 +19,9 @@ void list_install(void);
 int list_open(const struct rainbos_list *list);
 void list_redraw(unsigned row);
 void list_close(void);
+/* Options, API 1.8: an option, and the string ID of Options' title, which the core registers at boot. */
+int list_add_option(unsigned order, const struct rainbos_option *option);
+void list_options_title(unsigned title);
 /* An Artists list is opening, so no extension list shows. */
 void list_left(void);
 

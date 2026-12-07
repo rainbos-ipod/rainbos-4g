@@ -66,7 +66,8 @@ apple_record_artist  = 0x78604;  /* (record, &text, &units): the record's artist
  * It holds 0x766c4, where the About screen's version has just been formatted as a C string at sp + 4, and makes it
  * "RainbOS 0.1" (ticket 0115). It holds the DSP chain's output, 0x115c1c, where the EQ has run on an output slot,
  * and runs extensions' audio stages there through the API's add_audio (ticket 0107). It holds Apple's exception
- * vectors at 0x4, 0xc and 0x10 for the crash screen (ticket 0098). */
+ * vectors at 0x4, 0xc and 0x10 for the crash screen (ticket 0098). It holds Apple's hold-Select add,
+ * 0xb1cd4, and opens Options there through the API's add_option (ticket 0134). */
 site_about_version_counted = 0x766d4; /* About's version has been copied to a counted string at sp + 0x68, its
                                    length in the first byte and at most 255 characters, for 0x47e38 to convert
                                    for the screen; mov r1, r4 */
@@ -201,8 +202,20 @@ site_gl_import       = 0xb693c;  /* the importer has made track record r0, or 0,
    audio object, whose + 0x2a4 is the queue it plays and + 0x2a8 the playing entry. A list's root entry is at + 0x24
    and holds its track count, a halfword, at + 0x2e; an entry holds its list at + 0, its next entry at + 8 and its
    track record at + 0x20. See docs/research/up-next-queue.md. */
-site_hold_add        = 0xb1cd4;  /* Apple's hold-Select add to On-The-Go, apple_hold_add, from every browse list: r0
-                                    the manager, r1 the row, or -1 for the chosen album or artist; push */
+/* Podcast descriptions, ticket 0133 (docs/research/podcasts-on-3-1-1.md). The track importer 0xb6748(stream) reads
+   the tracks' section once an import; the stream's file is the word at stream + 0x40000, and its byte at + 0x40083
+   is set when the database is big-endian. */
+site_import_tracks   = 0xb6748;  /* the track importer's first instruction, on every import: r0 the stream; push */
+site_import_kind     = 0xb6c14;  /* the importer has read an mhod's header and is about to switch on its kind, r0:
+                                    the file is at the mhod's body, the header length at sp + 0x410, the total
+                                    length at sp + 0x414, r4 the track record, r6 the stream, r7 the stream +
+                                    0x40000; kind 0 seeks past the body, as for every kind 3.1.1 skips; cmp r0, #17 */
+apple_browse_nth     = 0x6e400;  /* (list, order, filter, i) -> the list's i-th node in that order, or 0, as Apple's
+                                    add of a row walks it with apple_browse_keep */
+apple_file_tell      = 0x39d90;  /* (file, &position): position a 64-bit byte offset; -> 0, or a negative error */
+apple_text_width     = 0xd82a4;  /* (0, text, &font, style) -> the width in pixels of UTF-8 text in the font, a pair
+                                    of words such as {0x271614, 0x27147c}, the one Apple's list rows measure with */
+
 site_append          = 0x47ea4;  /* apple_append's first instruction: r0 the entry to copy, r1 the target list, r2 the
                                     position; push */
 apple_hold_add       = 0xb1cd4;  /* (manager, row) -> 0, or -0x29 when On-The-Go would pass 1,000 songs */

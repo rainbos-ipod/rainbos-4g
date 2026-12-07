@@ -50,7 +50,7 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 
 - [`core/`](core/): the RainbOS core: About's Version row reading "RainbOS 0.1", a safe-boot check, a crash screen
   that leaves out the extension that crashed, a heap report on the data volume, the extension
-  loader, extension strings, menu items, Settings items and lists, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
+  loader, extension strings, menu items, Settings items, lists and Options on a hold of Select, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
 - [`sdk/`](sdk/): the extension interface: `rainbos.h`, the API, and `apple.ld`, the symbol file of Apple's
   functions and the named hook sites.
 - [`extensions/`](extensions/): the project's extensions. `hello` shows "Hello" as the version on the About
@@ -70,6 +70,8 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   `up-next` adds Play Next and Play Last to a hold of Select on a song, album or artist, and an Up Next list to Music, with
   its own end-to-end test.
   `long-names` scrolls the highlighted row of a music list when its name is too wide, with its own end-to-end test.
+  `descriptions` gives back the heap 3.1.1 spends on podcast descriptions and shows an episode's description from
+  a hold of Select, with its own end-to-end test.
   `quick-scroll` shows a large letter when the wheel spins fast in Songs, Artists, Albums, Genres and Composers, and
   each step of the wheel then jumps a letter, with its own end-to-end test.
   `flash-cache` makes a flash disk's read-ahead cache 8 MiB instead of Apple's 32 MiB, which frees about 16 MB of
@@ -106,4 +108,4 @@ with the release's version bumps. The tool refuses a release where an extension'
 and its version doesn't, or where a version went down, naming each, and then writes nothing. The builds are
 reproducible, so an unchanged extension builds the same bytes; a new compiler changes every `.rbx`, and so does a
 new API minor in `sdk/rainbos.h`, which every header carries; then, after checking nothing else changed, delete the
-record and run the tool again. API 1.6 (ticket 0107) and 1.7 (ticket 0125) did so: only each header's minor changed. `--record` points it elsewhere.
+record and run the tool again. API 1.6 (ticket 0107), 1.7 (ticket 0125) and 1.8 (ticket 0134) did so: only each header's minor changed. `--record` points it elsewhere.

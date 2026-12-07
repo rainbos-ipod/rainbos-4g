@@ -244,6 +244,7 @@ replaces the first instruction of the global lookup's not-found exit with `b`, a
 | `0x1059bc` | `mov r0, #1` | Apple's EQ loader, `0x105884`, on the COP, has filled the EQ block and is about to mark it ready | `core_eq_precut` |
 | `0x766c4` | `mov r2, #0xff` | the About screen, `0x7669c`, has formatted Apple's version at `sp + 4` | `core_about_version` |
 | `0xbb804` | `mov r4, r0` | disk mode, `0xbb7fc`, in the interface task, is about to unmount the data volume for a computer on USB | `core_unmount` |
+| `0xb1cd4` | `push {r1-r7, lr}`, by `b` | holding Select on a row of a music list runs Apple's add to On-The-Go, `0xb1cd4` | `core_hold` |
 | `0x4`, `0xc`, `0x10` | `b 0x1a4`, `b 0x1bc`, `b 0x1d4` | the undefined-instruction, prefetch-abort and data-abort vectors, on either core | `crash_undef`, `crash_prefetch`, `crash_data`, by `b` |
 
 The first three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
@@ -548,14 +549,14 @@ which rules out a split between data and instruction caches but not that. After 
 cache as Apple's flush at `0x6696c` does and then discards it, as Rockbox's `commit_discard_idcache` does, with
 interrupts off (`core_sync_code`). The emulator does not model the cache, so only the player can show this works.
 
-**The API, 1.7.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
+**The API, 1.8.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
 `register_function`, which gives a C function a global ID from `0x1000` up; `patch_word`, which replaces a
 word in Apple's image only if it holds what the caller expects; new in 1.1, `register_string` and
 `add_menu_item`; new in 1.2, `register_value` and `add_setting`, which are described under
 [Strings and menu items](#strings-and-menu-items); new in 1.3, `open_list`, `redraw_row` and `close_list`,
 described under [Lists](#lists); and new in 1.4, `alloc` and `free`, which take and give back heap that the report
 counts against the extension, as [The report](#the-report) shows; new in 1.5, `replace_resource`, described
-under [Resources](#resources); new in 1.6, `add_audio`, described under [Audio stages](#audio-stages); and new in 1.7, `on_unmount`, described under [Before the volume unmounts](#before-the-volume-unmounts). `alloc` tells which extension called it by its
+under [Resources](#resources); new in 1.6, `add_audio`, described under [Audio stages](#audio-stages); new in 1.7, `on_unmount`, described under [Before the volume unmounts](#before-the-volume-unmounts); and new in 1.8, `add_option`, described under [Options](#options). `alloc` tells which extension called it by its
 return address, which lies in that extension's image; a block carries its owner in an 8-byte tag before it, so
 `free` needs no caller. Album Art borrows its PNG window this way and Album Artists its tables. A menu item whose action word is the tagged ID,
 `RAINBOS_TAG_ID(id)`, calls the function: the lookup hook builds a function object for it on each lookup with
@@ -670,8 +671,8 @@ the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list
 - **Opening.** `open_list(list)` sets the next screen's title (`0x1ba10`, `0x1b848`), writes the row count to the
   screen's field in the browse object and tells the list it changed (`'VMax'`), and sets an on-enter handler, as
   Artists does. Apple runs that handler after a menu item's action returns, and also after a key handler returns,
-  so a list opens the same way from a Music or Settings item, from a hook on a key's path such as
-  `site_hold_add`, and from another list's `choose`. Before it sets the handler, `open_list` saves Play/Pause, Menu
+  so a list opens the same way from a Music or Settings item, from a hook on a key's path, from the core's hold
+  hook for Options, and from another list's `choose`. Before it sets the handler, `open_list` saves Play/Pause, Menu
   and Select, `(3, 0x10)`, `(3, 0x6e)` and `(3, 0x6f)`, on the screen showing with member `0x6c` (`0x1b9e0`), so
   Menu back to that screen binds them as they were, as [ticket 0055](../../rainbow-ipod-installer/docs/research/list-key-codes.md)
   found Apple's lists save Play/Pause. The handler shows the list header (`0x1bad8`), pushes the
@@ -694,6 +695,27 @@ the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list
   opens, or at Apple's Artists count, `0xe049c`, which runs whenever an Artists list opens.
 - **Limits.** 8 lists deep. Rows are text with Apple's arrow. A new list's highlight starts at the top.
 
+### Options
+
+[Ticket 0133](../../rainbow-ipod-installer/issues/features/0133-podcast-descriptions-off-the-heap-in-the-emulator.md)
+and [0134](../../rainbow-ipod-installer/issues/features/0134-podcast-description-list-in-the-emulator.md). Holding
+Select on a row of any of Apple's music lists, a song, album, artist, episode or book, ends in Apple's add to
+On-The-Go, `0xb1cd4(manager, row)`, with row -1 for the album or artist chosen in its list
+([0067](../../rainbow-ipod-installer/docs/research/up-next-queue.md#3-which-key-and-how-a-choice-reaches-extension-code)).
+More than one extension wants that hold, and a site takes one hook, so the core holds `0xb1cd4` and opens Options,
+a list titled Options, with the options extensions add through `add_option(order, option)` (API 1.8). Each
+`struct rainbos_option` has `text(manager, row)`, the row's text, or 0 when the option does not apply to the held
+row, and `choose(manager, row)`. The core asks each option's `text` at the hold, in `order` and then in the order
+they were added, and opens Options with those that apply, the first highlighted, whether or not anything plays;
+it then points `r0` at a zeroed stand-in manager, whose On-The-Go at `+0x48` is 0, so Apple's add returns at once.
+When none applies, Apple's add runs as stock. `choose` closes Options or opens a list over it itself; a nonzero
+return makes its row read Unavailable until Options closes. While a `choose` runs, the hook lets Apple's add through,
+so an option can call `apple_hold_add` for Apple's own add. Up to 8 options; the project's orders are
+`RAINBOS_OPTION_UP_NEXT` 10 ([Up Next](../extensions/up-next/)), `RAINBOS_OPTION_CHAPTERS` 40 and
+`RAINBOS_OPTION_DESCRIPTION` 50 ([Podcast Descriptions](../extensions/descriptions/)). Before API 1.8 Up Next hooked
+`0xb1cd4` itself as `site_hold_add`; `apple.ld` no longer names the site, and a copy of an older Up Next that hooks
+it is refused as `differs`, since the core's `b` is there.
+
 [Custom EQ](../extensions/custom-eq/) and [Up Next](../extensions/up-next/) use it, and Up Next's test opens both of
 their lists in one run. [`research/0053-nested-list`](../research/0053-nested-list/) opens three levels from Music
 and from a hold on an artist. [`test_list_keys.py`](test_list_keys.py) checks, with the probe extension in
@@ -707,15 +729,15 @@ jump home from a nested list.
 only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; see [Earlier boots](#where-it-runs).
 
 ```text
-RainbOS 4G loader, API 1.7
+RainbOS 4G loader, API 1.8
 refuse BIG.RBX: damaged: its header gives sizes the loader does not accept
 refuse CUT.RBX: damaged: the file is shorter than its header says, 488 bytes
-load HELLO.RBX version 1.1: API 1.7, 1 hook, 428 bytes at 0x11f2bbf8
+load HELLO.RBX version 1.1: API 1.8, 1 hook, 428 bytes at 0x11f2bbf8
 hello: Music ends with Hello
 hook about_version_counted at 0x766d4
 refuse HELLO2.RBX: duplicate: hello is loaded from HELLO.RBX
 refuse API2.RBX: api: built for API 2.6, the core has 1.6
-refuse NEWER.RBX: api: built for API 1.8, the core has 1.7
+refuse NEWER.RBX: api: built for API 1.9, the core has 1.8
 refuse OTHER.RBX: taken: about_version_counted at 0x766d4 is taken by HELLO.RBX
 refuse CORESITE.RBX: taken: resource_exit at 0x755d8 is taken by the core
 menu 0x25ee: 1 of 1 item added, 9 items

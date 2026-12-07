@@ -1,11 +1,11 @@
-/* The RainbOS 4G extension interface, API 1.7. An extension includes this header, binds Apple's functions through
+/* The RainbOS 4G extension interface, API 1.8. An extension includes this header, binds Apple's functions through
  * the symbol file apple.ld, and is packed by core/build_ext.py into a container the core loads at boot. */
 
 #ifndef RAINBOS_H
 #define RAINBOS_H
 
 #define RAINBOS_API_MAJOR 1
-#define RAINBOS_API_MINOR 7
+#define RAINBOS_API_MINOR 8
 
 typedef unsigned int rainbos_u32;
 
@@ -71,6 +71,25 @@ typedef int (*rainbos_audio)(rainbos_u32 *frames, rainbos_u32 count);
 #define RAINBOS_AUDIO_MONO 50
 #define RAINBOS_AUDIO_CROSSFEED 60
 
+/* API 1.8. A row of Options, the list holding Select on a row of one of Apple's music lists opens: a song, an album,
+ * an artist, an episode or a book. The core passes the manager and the row as Apple's add to On-The-Go,
+ * apple_hold_add, gets them: the music manager, and the row of the browse list, or -1 for the album or artist
+ * chosen in its list. */
+struct rainbos_option {
+    /* The row's text, zero-terminated UTF-8, or 0 when the option does not apply to the held row. The core asks when
+     * Select is held, and again as the row draws. */
+    const char *(*text)(rainbos_u32 manager, int row);
+    /* Select on the row. Returns 0 once done, having closed Options with close_list or opened a list over it with
+     * open_list, as the option needs; or nonzero for a failure, and the row reads Unavailable until Options closes.
+     * apple_hold_add called from here adds to On-The-Go as stock does. */
+    int (*choose)(rainbos_u32 manager, int row);
+};
+
+/* Where the project's options show in Options, lowest first. */
+#define RAINBOS_OPTION_UP_NEXT 10
+#define RAINBOS_OPTION_CHAPTERS 40
+#define RAINBOS_OPTION_DESCRIPTION 50
+
 /* The services the core gives an extension. Within a major version entries are only ever added at the end. */
 struct rainbos_api {
     unsigned short major, minor;
@@ -102,7 +121,7 @@ struct rainbos_api {
      * logs when the core's table is full. */
     int (*add_setting)(unsigned after, rainbos_u32 action, unsigned label, unsigned value);
     /* API 1.3. Opens a list over the screen showing, from a menu item's action, from a hook on a key's path, such
-     * as site_hold_add, or from the open list's choose: Apple pushes the list's screen when the action or the key's
+     * or from the open list's choose or an option's: Apple pushes the list's screen when the action or the key's
      * handler returns. A list opened from the open list goes over it, up to 8 deep, and Menu comes back to that list
      * with its rows and highlight; a list opened from elsewhere closes the open ones. Menu goes back to the screen
      * it opened over. Returns 0, or -1 when Apple's screen objects are not there or the lists are 8 deep. */
@@ -137,6 +156,12 @@ struct rainbos_api {
      * each in load order. Call it from rainbos_init. Returns 0, or -1 when fn is 0 or the core's table of 16 is
      * full. */
     int (*on_unmount)(void (*fn)(void));
+    /* API 1.8. Adds an option to Options at `order`, one of the RAINBOS_OPTION_ numbers; options with the same number
+     * show in the order they were added. Holding Select on a row of a music list opens Options, titled Options, with
+     * the options that apply to the row and the first highlighted, whether or not anything plays; when none applies,
+     * Apple adds the row to On-The-Go as stock does. Call it from rainbos_init. Returns 0, or -1 when option is 0 or
+     * the core's table of 8 is full. */
+    int (*add_option)(unsigned order, const struct rainbos_option *option);
 };
 
 /* The core calls this once, after loading the extension and before installing its hooks. */
