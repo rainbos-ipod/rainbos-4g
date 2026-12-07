@@ -34,7 +34,8 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
   --long-names          give the first artist, the first album and its first two songs names too wide for a
                         row, each starting with Aardvark so that it sorts first
   --podcasts            add two podcast shows of eight episodes after the other tracks, in a podcast section,
-                        with descriptions: long HTML, short, none, and five long plain ones
+                        with descriptions: long HTML, short, none, and five long plain ones; the
+                        long HTML one has four chapters
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
   --cluster-bytes <n>   FAT32 cluster size (default 4096)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)

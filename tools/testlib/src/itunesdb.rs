@@ -26,6 +26,7 @@ pub mod kind {
     pub const FILE_KIND: u32 = 6;
     pub const COMPOSER: u32 = 12;
     pub const DESCRIPTION: u32 = 14;
+    pub const CHAPTERS: u32 = 17;
     pub const ALBUM_ARTIST: u32 = 22;
     pub const SORT_ARTIST: u32 = 23;
     pub const SORT_ALBUM_ARTIST: u32 = 29;
@@ -106,9 +107,51 @@ fn strings(t: &Track) -> Vec<(u32, String)> {
     v
 }
 
-/// A track, with its description if it has one: an episode, which iTunes marks to skip when shuffling, to remember
-/// its position, and with media type 4.
-fn mhit(w: &mut W, t: &Track, description: Option<&str>) {
+/// A chapter list (kind 17) as iTunes writes it: after 12 zero bytes, a big-endian `sean` atom holding a `chap` atom
+/// for each chapter, its start in ms and a `name` atom with the title in UTF-16BE, then a `hedr` whose last word, 1,
+/// says the chapters have names. 3.1.1 parses it at `0xb6e54` into the object at track `+0xa8`.
+fn chapters_mhod(w: &mut W, chapters: &[(u32, String)]) {
+    let start = w.0.len();
+    w.tag(b"mhod");
+    w.u32(0x18);
+    w.u32(0);
+    w.u32(kind::CHAPTERS);
+    w.zeros(8 + 12);
+    let be = |w: &mut W, v: u32| w.0.extend_from_slice(&v.to_be_bytes());
+    let sean = w.0.len();
+    be(w, 0);
+    w.tag(b"sean");
+    for v in [1, chapters.len() as u32 + 1, 0] {
+        be(w, v);
+    }
+    for (ms, title) in chapters {
+        let name: Vec<u8> = title.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        be(w, 20 + 22 + name.len() as u32);
+        w.tag(b"chap");
+        for v in [*ms, 1, 0] {
+            be(w, v);
+        }
+        be(w, 22 + name.len() as u32);
+        w.tag(b"name");
+        for v in [1, 0, 0] {
+            be(w, v);
+        }
+        w.0.extend_from_slice(&(name.len() as u16 / 2).to_be_bytes());
+        w.0.extend_from_slice(&name);
+    }
+    be(w, 28);
+    w.tag(b"hedr");
+    for v in [1, 0, 0, 0, 1] {
+        be(w, v);
+    }
+    let n = (w.0.len() - sean) as u32;
+    w.0[sean..sean + 4].copy_from_slice(&n.to_be_bytes());
+    w.close(start);
+}
+
+/// A track, with its description and chapters if it has them: an episode, which iTunes marks as a podcast, to skip
+/// when shuffling and to remember its position, with its release date and media type 4.
+fn mhit(w: &mut W, t: &Track, description: Option<&str>, chapters: Option<&[(u32, String)]>) {
     let mut s = strings(t);
     if let Some(d) = description {
         s.push((kind::DESCRIPTION, d.to_string()));
@@ -123,7 +166,7 @@ fn mhit(w: &mut W, t: &Track, description: Option<&str>) {
     w.tag(b"mhit");
     w.u32(MHIT_LEN as u32);
     w.u32(0);
-    w.u32(s.len() as u32);
+    w.u32(s.len() as u32 + chapters.is_some() as u32);
     w.u32(t.id);
     w.u32(1); // visible: the importer skips anything else
     w.u32(file_type);
@@ -146,16 +189,23 @@ fn mhit(w: &mut W, t: &Track, description: Option<&str>) {
     w.u32(TIMESTAMP); // added
     w.at(start, 0x70);
     w.u64(t.dbid);
+    if podcast {
+        w.at(start, 0x8c);
+        w.u32(TIMESTAMP); // release date: the show notes' second line
+    }
     w.at(start, 0xa5);
     w.u8((book || podcast) as u8); // skip when shuffling
     w.u8((book || podcast) as u8); // remember playback position
-    w.u8(0);
+    w.u8(podcast as u8); // podcast: 3.1.1's podcast Now Playing, with chapter titles and show notes
     w.u64(t.dbid);
     w.at(start, 0xd0);
     w.u32(if book { 8 } else if podcast { 4 } else { 1 }); // media type, which 3.1.1 does not read
     w.at(start, MHIT_LEN);
     for (k, text) in &s {
         string_mhod(w, *k, text);
+    }
+    if let Some(c) = chapters {
+        chapters_mhod(w, c);
     }
     w.close(start);
 }
@@ -272,7 +322,9 @@ pub fn build(lib: &Library) -> Vec<u8> {
         w.u32(lib.tracks.len() as u32);
         w.zeros(LIST_LEN - 12);
         for t in &lib.tracks {
-            mhit(w, t, lib.descriptions.iter().find(|(id, _)| *id == t.id).map(|(_, d)| d.as_str()));
+            let description = lib.descriptions.iter().find(|(id, _)| *id == t.id).map(|(_, d)| d.as_str());
+            let chapters = lib.chapters.iter().find(|(id, _)| *id == t.id).map(|(_, c)| c.as_slice());
+            mhit(w, t, description, chapters);
         }
     });
     // iTunes 4.9 writes the podcast section, type 3, before the plain one, and 3.1.1 reads the first of the two.
@@ -374,5 +426,43 @@ mod tests {
         assert_eq!(db[item + 0x11], 1, "a show is a group");
         let podcast = db[..item].windows(4).rposition(|w| w == b"mhyp").unwrap();
         assert_eq!(db[podcast + 0x2a], 1, "the playlist the shows are in is the podcast playlist");
+    }
+
+    /// Episodes carry what makes 3.1.1 play them on its podcast Now Playing, and Long Description its chapters.
+    #[test]
+    fn episodes_are_marked_as_podcasts_with_a_release_date_and_chapters() {
+        let lib = library::build(&Options { tracks: 10, seed: 1, podcasts: true, ..Options::default() });
+        let db = build(&lib);
+        let mut p = MHBD_LEN + MHSD_LEN + LIST_LEN;
+        let (mut episodes, mut lists) = (0, Vec::new());
+        for t in &lib.tracks {
+            let podcast = t.genre == "Podcast";
+            assert_eq!(db[p + 0xa7], podcast as u8, "the podcast flag");
+            assert_eq!(u32_at(&db, p + 0x8c), if podcast { TIMESTAMP } else { 0 }, "the release date");
+            episodes += podcast as usize;
+            let mut q = p + MHIT_LEN;
+            for _ in 0..u32_at(&db, p + 12) {
+                if u32_at(&db, q + 12) == kind::CHAPTERS {
+                    lists.push((t.title.clone(), db[q + 0x24..q + u32_at(&db, q + 8) as usize].to_vec()));
+                }
+                q += u32_at(&db, q + 8) as usize;
+            }
+            assert_eq!(q, p + u32_at(&db, p + 8) as usize);
+            p = q;
+        }
+        assert_eq!(episodes, 3 + library::HEAP_EPISODES);
+        assert_eq!(lists.len(), 1);
+        let (title, sean) = &lists[0];
+        assert_eq!(title, "Long Description");
+        let be = |at: usize| u32::from_be_bytes(sean[at..at + 4].try_into().unwrap());
+        assert_eq!((be(0) as usize, &sean[4..8], be(12)), (sean.len(), &b"sean"[..], 5));
+        let mut at = 20;
+        for name in library::PODCAST_CHAPTERS {
+            assert_eq!(&sean[at + 4..at + 8], b"chap");
+            let units: Vec<u16> = name.encode_utf16().collect();
+            assert_eq!(u16::from_be_bytes([sean[at + 40], sean[at + 41]]) as usize, units.len());
+            at += be(at) as usize;
+        }
+        assert_eq!(&sean[at..], [&[0, 0, 0, 28][..], b"hedr", &[0, 0, 0, 1], &[0; 12], &[0, 0, 0, 1]].concat());
     }
 }

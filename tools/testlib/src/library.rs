@@ -30,6 +30,8 @@ pub const SHOW_HEAP: &str = "Second Show";
 /// The episodes of [`SHOW_HEAP`], each with a plain description of [`HEAP_DESCRIPTION_CHARS`] characters.
 pub const HEAP_EPISODES: usize = 5;
 pub const HEAP_DESCRIPTION_CHARS: usize = 4000;
+/// The chapters of [`SHOW_DESCRIPTIONS`]' first episode, Long Description, which start at equal steps through it.
+pub const PODCAST_CHAPTERS: [&str; 4] = ["Opening", "The Story", "Listener Mail", "Closing"];
 
 /// An album synced after a tool read the library, whose songs carry a picture.
 #[derive(Clone, Debug)]
@@ -159,6 +161,8 @@ pub struct Episode {
     pub show: &'static str,
     pub title: String,
     pub description: Option<String>,
+    /// Chapter titles, each starting an equal part of the episode; empty for none.
+    pub chapters: &'static [&'static str],
 }
 
 /// The episodes `--podcasts` adds. [`SHOW_DESCRIPTIONS`] has three: one with a long description in HTML, with
@@ -185,13 +189,14 @@ pub fn podcast_set() -> Vec<Episode> {
         paragraph(&mut rng, &mut sentence, 3),
     );
     let mut set = vec![
-        Episode { show: SHOW_DESCRIPTIONS, title: "Long Description".into(), description: Some(long) },
+        Episode { show: SHOW_DESCRIPTIONS, title: "Long Description".into(), description: Some(long), chapters: &PODCAST_CHAPTERS },
         Episode {
             show: SHOW_DESCRIPTIONS,
             title: "Short Description".into(),
             description: Some("A short description.".into()),
+            chapters: &[],
         },
-        Episode { show: SHOW_DESCRIPTIONS, title: "No Description".into(), description: None },
+        Episode { show: SHOW_DESCRIPTIONS, title: "No Description".into(), description: None, chapters: &[] },
     ];
     for i in 0..HEAP_EPISODES {
         let mut text = String::new();
@@ -200,7 +205,7 @@ pub fn podcast_set() -> Vec<Episode> {
             text.push(' ');
         }
         text.truncate(HEAP_DESCRIPTION_CHARS);
-        set.push(Episode { show: SHOW_HEAP, title: format!("Episode {}", i + 1), description: Some(text) });
+        set.push(Episode { show: SHOW_HEAP, title: format!("Episode {}", i + 1), description: Some(text), chapters: &[] });
     }
     set
 }
@@ -219,6 +224,8 @@ pub struct Library {
     /// With `podcasts`, the shows in the podcast section, and each episode's description by track ID.
     pub shows: Vec<Show>,
     pub descriptions: Vec<(u32, String)>,
+    /// With `podcasts`, each episode's chapters by track ID: (start in ms, title), the first at 0.
+    pub chapters: Vec<(u32, Vec<(u32, String)>)>,
 }
 
 pub struct Counts {
@@ -450,6 +457,7 @@ pub fn build(opts: &Options) -> Library {
 
     let mut shows: Vec<Show> = Vec::new();
     let mut descriptions = Vec::new();
+    let mut chapters = Vec::new();
     if opts.podcasts {
         for (n, ep) in podcast_set().into_iter().enumerate() {
             let index = tracks.len();
@@ -464,6 +472,11 @@ pub fn build(opts: &Options) -> Library {
             }
             if let Some(d) = ep.description {
                 descriptions.push((id, d));
+            }
+            if !ep.chapters.is_empty() {
+                let n = ep.chapters.len() as u32;
+                let list = ep.chapters.iter().enumerate().map(|(i, t)| (length_ms * i as u32 / n, t.to_string()));
+                chapters.push((id, list.collect()));
             }
             tracks.push(Track {
                 id,
@@ -554,6 +567,7 @@ pub fn build(opts: &Options) -> Library {
         cover_files,
         shows,
         descriptions,
+        chapters,
     }
 }
 
