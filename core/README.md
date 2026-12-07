@@ -243,6 +243,7 @@ replaces the first instruction of the global lookup's not-found exit with `b`, a
 | `0x115c1c` | `mov r4, r0` | the DSP chain, `0x115b68`, on the CPU's output worker, has run the EQ on an output slot | `core_audio` |
 | `0x1059bc` | `mov r0, #1` | Apple's EQ loader, `0x105884`, on the COP, has filled the EQ block and is about to mark it ready | `core_eq_precut` |
 | `0x766c4` | `mov r2, #0xff` | the About screen, `0x7669c`, has formatted Apple's version at `sp + 4` | `core_about_version` |
+| `0xbb804` | `mov r4, r0` | disk mode, `0xbb7fc`, in the interface task, is about to unmount the data volume for a computer on USB | `core_unmount` |
 | `0x4`, `0xc`, `0x10` | `b 0x1a4`, `b 0x1bc`, `b 0x1d4` | the undefined-instruction, prefetch-abort and data-abort vectors, on either core | `crash_undef`, `crash_prefetch`, `crash_data`, by `b` |
 
 The first three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
@@ -547,14 +548,14 @@ which rules out a split between data and instruction caches but not that. After 
 cache as Apple's flush at `0x6696c` does and then discards it, as Rockbox's `commit_discard_idcache` does, with
 interrupts off (`core_sync_code`). The emulator does not model the cache, so only the player can show this works.
 
-**The API, 1.6.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
+**The API, 1.7.** `rainbos_init` gets a table: the version; `log`, which adds a line to `load.txt`;
 `register_function`, which gives a C function a global ID from `0x1000` up; `patch_word`, which replaces a
 word in Apple's image only if it holds what the caller expects; new in 1.1, `register_string` and
 `add_menu_item`; new in 1.2, `register_value` and `add_setting`, which are described under
 [Strings and menu items](#strings-and-menu-items); new in 1.3, `open_list`, `redraw_row` and `close_list`,
 described under [Lists](#lists); and new in 1.4, `alloc` and `free`, which take and give back heap that the report
 counts against the extension, as [The report](#the-report) shows; new in 1.5, `replace_resource`, described
-under [Resources](#resources); and new in 1.6, `add_audio`, described under [Audio stages](#audio-stages). `alloc` tells which extension called it by its
+under [Resources](#resources); new in 1.6, `add_audio`, described under [Audio stages](#audio-stages); and new in 1.7, `on_unmount`, described under [Before the volume unmounts](#before-the-volume-unmounts). `alloc` tells which extension called it by its
 return address, which lies in that extension's image; a block carries its owner in an 8-byte tag before it, so
 `free` needs no caller. Album Art borrows its PNG window this way and Album Artists its tables. A menu item whose action word is the tagged ID,
 `RAINBOS_TAG_ID(id)`, calls the function: the lookup hook builds a function object for it on each lookup with
@@ -631,6 +632,21 @@ the ears goes after, and Mono Audio, when on, ends the chain, since Crossfeed on
 it. Before ticket 0107 Crossfeed hooked the site itself, and a second extension there was refused as `taken`; now an
 extension that hooks it is refused as `taken` by the core.
 
+### Before the volume unmounts
+
+[Ticket 0125](../../rainbow-ipod-installer/issues/features/0125-the-core-tells-extensions-before-the-volume-unmounts.md).
+When a computer on USB has set the player's configuration, 3.1.1 shows "Do not disconnect", stops the music and
+calls `0xbb7fc` in the interface task, which unmounts the data volume, retrying every millisecond while any file on
+it is open; the computer gets the disk only when that finishes, at `0xbb854`. A file an extension keeps open holds
+the player there until the cable comes out. The core holds `0xbb804` (`mov r4, r0`), just before the first try, and
+calls every function extensions gave `on_unmount(fn)`, from `rainbos_init`, in the order they gave them, which is
+load order; each closes what its extension holds open and opens it again later if it needs it, since the computer may
+change it. Up to 16. The core keeps no file open between events and writes nothing on external power, so it has
+nothing of its own to close. [Album Art](../extensions/album-art/) closes `covers.bin` there; before ticket 0125 it
+hooked the site itself, and now an extension that hooks it is refused as `taken` by the core.
+`core/test_usb.py` boots [`research/0125-unmount-notice`](../research/0125-unmount-notice/)'s two extensions, which
+each keep a file open, with and without the call.
+
 ### Lists
 
 [`list.c`](list.c) opens a list for an extension on Apple's browse list screens, as
@@ -691,15 +707,15 @@ jump home from a nested list.
 only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; see [Earlier boots](#where-it-runs).
 
 ```text
-RainbOS 4G loader, API 1.6
+RainbOS 4G loader, API 1.7
 refuse BIG.RBX: damaged: its header gives sizes the loader does not accept
 refuse CUT.RBX: damaged: the file is shorter than its header says, 488 bytes
-load HELLO.RBX version 1.1: API 1.6, 1 hook, 428 bytes at 0x11f2bbf8
+load HELLO.RBX version 1.1: API 1.7, 1 hook, 428 bytes at 0x11f2bbf8
 hello: Music ends with Hello
 hook about_version_counted at 0x766d4
 refuse HELLO2.RBX: duplicate: hello is loaded from HELLO.RBX
 refuse API2.RBX: api: built for API 2.6, the core has 1.6
-refuse NEWER.RBX: api: built for API 1.7, the core has 1.6
+refuse NEWER.RBX: api: built for API 1.8, the core has 1.7
 refuse OTHER.RBX: taken: about_version_counted at 0x766d4 is taken by HELLO.RBX
 refuse CORESITE.RBX: taken: resource_exit at 0x755d8 is taken by the core
 menu 0x25ee: 1 of 1 item added, 9 items

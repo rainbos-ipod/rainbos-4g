@@ -48,6 +48,7 @@ HOOKS = [
     (0x0E049C, 0xE1A04000, "hook_artists_recount", "bl"),  # mov r4, r0: Apple's Artists count, after its push
     (0x0766C4, 0xE3A020FF, "hook_about_version", "bl"),  # mov r2, #0xff: About's version text has been formatted
     (0x115C1C, 0xE1A04000, "hook_dsp_out", "bl"),  # mov r4, r0: the DSP chain has run the EQ on an output slot
+    (0x0BB804, 0xE1A04000, "hook_unmount", "bl"),  # mov r4, r0: disk mode is about to unmount the data volume
     # Apple's exception vectors, on both cores (ticket 0098, crash.S): each `b` to Apple's handler, which reboots on
     # the CPU and stops the COP, becomes a `b` to the crash screen's entry.
     (0x000004, 0xEA000066, "crash_undef", "b"),     # b 0x1a4: undefined instruction

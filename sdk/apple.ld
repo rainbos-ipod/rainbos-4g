@@ -151,8 +151,9 @@ site_event           = 0x7cdf0; /* a task's event loop has received an event, th
                                    handler table in r4, before it dispatches; cmp r4, #0 */
 /* A normal USB connection, ticket 0117. Once a computer has set the player's configuration, 0xd3c34 stops the
    music and calls 0xbb7fc in the interface task, which unmounts the data volume for disk mode and retries every
-   millisecond while any file on it is open; only then does the player answer as a disk. */
-site_disk_mode_unmount = 0xbb804; /* 0xbb7fc has the data volume in r0 and is about to unmount it; mov r4, r0 */
+   millisecond while any file on it is open; only then does the player answer as a disk. The core holds 0xbb804,
+   where 0xbb7fc is about to unmount, and calls every function extensions gave the API's on_unmount (ticket 0125),
+   so it is no site for an extension. */
 
 /* Gapless playback, ticket 0077, on the findings of ticket 0049 (docs/research/gapless-between-tracks.md). The
    engine runs on the COP; its object holds the output queue at + 0x2e80 and, from + 0x1000, the command byte at
