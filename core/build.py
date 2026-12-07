@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the RainbOS 4G core into a patch file for the installer.
 
-    python3 core/build.py [--stock Firmware-4.3.1.1] [--out build/core]
+    python3 core/build.py [--stock Firmware-4.3.1.1] [--version 0.1] [--out build/core]
 
 Compiles core.c, eq.c, list.c, now_playing.c, hooks.S and eqfast.S for the ARM7TDMI in ARM state with Apple's clang, links them
 at 0x356f20 with ld.lld against the symbol file sdk/apple.ld, refuses any instruction the ARM7TDMI cannot run, and writes
@@ -10,6 +10,10 @@ site's write carries the SHA-256 of the stock instruction it replaces, which the
 It also rewrites two shuffle bugs in place and branches over three of Apple's list functions to trim the Now
 Playing list's order caches, each write carrying the SHA-256 of the stock bytes it replaces.
 With --stock, the build also checks those instructions against the stock binary itself.
+
+The About screen's Version row reads "RainbOS <version> (3.1.1)", Apple's version in brackets. tools/release.py
+passes the release's version with --version; a developer build without it reads "RainbOS dev (3.1.1)". The version
+is part of the core, so cores built with different versions differ.
 """
 
 import argparse
@@ -41,7 +45,11 @@ HOOKS = [
     (0x0755D8, 0xE59D0004, "hook_resource", "bl"),  # ldr r0, [sp, #4]: the resource lookup's exit
     (0x1059BC, 0xE3A00001, "hook_eq_precut", "bl"),  # mov r0, #1: the EQ loader, before it marks the block ready
     (0x0E049C, 0xE1A04000, "hook_artists_recount", "bl"),  # mov r4, r0: Apple's Artists count, after its push
+    (0x0766C4, 0xE3A020FF, "hook_about_version", "bl"),  # mov r2, #0xff: About's version text has been formatted
 ]
+# What the About screen calls a core built without a release's version.
+DEV_VERSION = "dev"
+VERSION_RE = re.compile(r"[0-9A-Za-z.\-]{1,16}")
 
 
 # --- Shuffle fixes (ticket 0083) ---
@@ -334,12 +342,16 @@ def branch(site, target, link):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--stock", type=Path, help="Apple's Firmware-4.3.1.1, to check the hook sites against")
+    ap.add_argument("--version", default=DEV_VERSION,
+                    help=f"the release's version, which About shows; {DEV_VERSION!r} when not a release")
     ap.add_argument("--out", type=Path, default=REPO / "build" / "core")
     a = ap.parse_args()
+    if not VERSION_RE.fullmatch(a.version):
+        sys.exit(f"--version {a.version!r}: up to 16 letters, digits, dots and hyphens")
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
 
-    run(["clang", *CFLAGS, "-I", SDK, "-c", HERE / "core.c", "-o", out / "core.o"])
+    run(["clang", *CFLAGS, "-I", SDK, f'-DRAINBOS_VERSION="{a.version}"', "-c", HERE / "core.c", "-o", out / "core.o"])
     run(["clang", *CFLAGS, "-c", HERE / "eq.c", "-o", out / "eq.o"])
     run(["clang", *CFLAGS, "-I", SDK, "-c", HERE / "list.c", "-o", out / "list.o"])
     run(["clang", *CFLAGS, "-c", HERE / "now_playing.c", "-o", out / "now_playing.o"])
@@ -415,9 +427,10 @@ def main():
                        "two shuffle fixes, an EQ pre-cut that stops the presets clipping, a faster EQ with "
                        "Apple's output, a WAV fix that plays "
                        "each WAV track's last 1,152 frames, and fixes for long audiobooks: version 1 mdhd, exact "
-                       "seek positions, chapter times at any timescale and up to 1,024 chapters, and a Now Playing "
-                       "list that costs 20 bytes a track less (tickets 0033, 0035, 0054, 0083, 0069, 0077, 0071 and "
-                       "0095).",
+                       "seek positions, chapter times at any timescale and up to 1,024 chapters, a Now Playing "
+                       "list that costs 20 bytes a track less, and About's Version row reading "
+                       f"\"RainbOS {a.version} (3.1.1)\" (tickets 0033, 0035, 0054, 0083, 0069, 0077, 0071, 0095 "
+                       "and 0115).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,
     }

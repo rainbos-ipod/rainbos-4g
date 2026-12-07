@@ -50,9 +50,11 @@ OPEN = "press select\nwait 1500ms\n"
 BACK = "press menu\nwait 1500ms\n"
 # Music, Songs, the second song, whose album has art, which opens Now Playing: Songs is Music's fifth row with Album
 # Artists. Each list remembers its row and the first turn after Menu can lose up to four positions, so each move turns
-# to the top first.
+# to the top first. Each song lasts 1 s, so Play pauses it at once, or Now Playing would show whichever song the
+# run's timing had reached.
 TOP = "turn -40\nwait 300ms\n"
-NOW_PLAYING = OPEN + TOP + "turn 24\nwait 300ms\n" + OPEN + TOP + "turn 9\nwait 300ms\n" + OPEN + "wait 2s\n"
+NOW_PLAYING = (OPEN + TOP + "turn 24\nwait 300ms\n" + OPEN + TOP + "turn 9\nwait 300ms\n"
+               + "press select\nwait 300ms\npress play\nwait 3s\n")
 BOOT = "probe-at 0xbb854 heap\nwait 12s\npress select\nwait 3s\n"
 USB = ("screenshot menu.png\nusb plug\nwait 5s\nscreenshot plugged.png\nusb unplug\nwait 5s\n"
        "screenshot unplugged.png\n")

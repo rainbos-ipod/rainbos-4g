@@ -96,7 +96,7 @@ extensions. The core does eleven things.
 
 ```sh
 S=~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
-python3 core/build.py --stock $S
+python3 core/build.py --stock $S [--version 0.1]
 python3 core/build_ext.py --stock $S extensions/hello
 python3 core/test_e2e.py
 python3 core/test_eq.py
@@ -116,6 +116,13 @@ Apple bytes.
 core is about 20 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the installer moves `aupd` to
 `0x367800` on a player that still has Apple's layout.
 
+**The version on About.** The core hooks `0x766c4`, where the About screen has formatted Apple's version as a C
+string, and makes the Version row read `RainbOS <version> (3.1.1)`, Apple's version in brackets (ticket 0115). The
+version is built into the core: `tools/release.py` passes its own with `--version`, so a release reads
+`RainbOS 0.1 (3.1.1)`, and a build without it reads `RainbOS dev (3.1.1)`. Safe boot shows the same row, since it is
+the core's. The text is wider than the row leaves beside Apple's label, so Apple shortens the label "Version" to
+"V." or "...". A different version is a different core, so the installer rewrites the firmware for it.
+
 `build_ext.py` builds an extension folder into `build/ext/<name>.rbx`; see [Extensions](#extensions). Both
 builders give the same bytes for the same sources and stock binary.
 
@@ -133,11 +140,13 @@ Music, goes to the end of Music and chooses hello's item; the test checks the co
 screen against a hash recorded from a run checked by eye, and hello's line for the choice. A ninth does the same
 with French chosen. A tenth boots a disk holding [`research/0046-setting-item`](../research/0046-setting-item/),
 which adds an On/Off item to Settings, chooses the item once, and checks the screens before and after against
-recorded hashes and the file the stub saves.
+recorded hashes and the file the stub saves. Two more open About on the plain disk, one with stock firmware and one
+with a core built with `--version 0.1`.
 The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after the seventh run, back off each disk with
 `testlib cat`, checks that the reports keep ticking after the presses, that `load.txt` holds the three
-`chosen` lines and that the next boot keeps both files whole, checks the About screen's Version row against the hash of the row hello draws, recorded from a
-run checked by eye, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
+`chosen` lines and that the next boot keeps both files whole, checks the About screen's Version row in each run against hashes recorded from runs checked by eye: stock's
+`3.1.1`, the core's `RainbOS dev (3.1.1)` and `RainbOS 0.1 (3.1.1)`, the same with Menu and Play held, and `Hello`
+with hello loaded, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
 and testlib; `paths.py` finds them and names the variables that override each path. A run takes about 10 s.
 
 `test_report.py` boots the core on battery on eight 2-second WAV tones, plays them from Songs and presses Play at the
@@ -216,6 +225,7 @@ replaces the first instruction of the global lookup's not-found exit with `b`, a
 | `0x94b7c` | `mov r1, #0x80000001` | the script engine looks up a global ID it does not know | `core_function_object` |
 | `0x755d8` | `ldr r0, [sp, #4]` | Apple's resource lookup, `0x75584`, is about to return what it found, from any task | `core_resource` |
 | `0x1059bc` | `mov r0, #1` | Apple's EQ loader, `0x105884`, on the COP, has filled the EQ block and is about to mark it ready | `core_eq_precut` |
+| `0x766c4` | `mov r2, #0xff` | the About screen, `0x7669c`, has formatted Apple's version at `sp + 4` | `core_about_version` |
 
 The first three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
 first version wrote from the watchdog task, which wakes every 10 s; there each open took seconds and each write
@@ -402,12 +412,12 @@ writes nothing.
 ## Extensions
 
 An extension is a folder with `extension.json` and C sources, such as [`extensions/hello`](../extensions/hello/),
-which shows "RainbOS" as the version on the About screen. It includes [`sdk/rainbos.h`](../sdk/rainbos.h), the
+which shows "Hello" as the version on the About screen in place of the core's text. It includes [`sdk/rainbos.h`](../sdk/rainbos.h), the
 API, and calls Apple's functions by the names in [`sdk/apple.ld`](../sdk/apple.ld), the symbol file, which holds
 names and addresses only.
 
 ```json
-{"name": "hello", "sources": ["hello.c"], "hooks": [{"site": "about_version", "handler": "on_about_version"}]}
+{"name": "hello", "sources": ["hello.c"], "hooks": [{"site": "about_version_counted", "handler": "on_about_version"}]}
 ```
 
 **The container.** `build_ext.py` compiles the sources as `build.py` compiles the core, with long calls, so a call
@@ -589,14 +599,13 @@ only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; s
 RainbOS 4G loader, API 1.5
 refuse BIG.RBX: damaged: its header gives sizes the loader does not accept
 refuse CUT.RBX: damaged: the file is shorter than its header says, 488 bytes
-load HELLO.RBX version 1.0: API 1.5, 1 hook, 428 bytes at 0x11f2bbf8
-hello: the About screen's version reads RainbOS
+load HELLO.RBX version 1.1: API 1.5, 1 hook, 428 bytes at 0x11f2bbf8
 hello: Music ends with Hello
-hook about_version at 0x766c4
+hook about_version_counted at 0x766d4
 refuse HELLO2.RBX: duplicate: hello is loaded from HELLO.RBX
 refuse API2.RBX: api: built for API 2.5, the core has 1.5
 refuse NEWER.RBX: api: built for API 1.6, the core has 1.5
-refuse OTHER.RBX: taken: about_version at 0x766c4 is taken by HELLO.RBX
+refuse OTHER.RBX: taken: about_version_counted at 0x766d4 is taken by HELLO.RBX
 refuse CORESITE.RBX: taken: resource_exit at 0x755d8 is taken by the core
 menu 0x25ee: 1 of 1 item added, 9 items
 ```

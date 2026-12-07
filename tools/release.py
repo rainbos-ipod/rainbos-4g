@@ -7,7 +7,8 @@ It builds the core and every extension in extensions/, checks that each extensio
 installer's screen needs, and writes:
 
     release.json                 format, version, and the core's card: its name and one line for the person
-    rainbos-core.json            the core's patch, from core/build.py
+    rainbos-core.json            the core's patch, from core/build.py, with the release's version built in for
+                                 the About screen, which reads "RainbOS 0.1 (3.1.1)"
     extensions/<name>.rbx        each extension's container, from core/build_ext.py
     extensions/<name>.json       its extension.json, as written here
 
@@ -117,7 +118,8 @@ def main():
     # Its own build folders, so a release never picks up a container another run left in build/ext.
     work = REPO / "build" / "release-work"
     py = sys.executable
-    subprocess.run([py, REPO / "core/build.py", "--stock", a.stock, "--out", work / "core"], check=True)
+    subprocess.run([py, REPO / "core/build.py", "--stock", a.stock, "--version", a.version, "--out", work / "core"],
+                   check=True)
     for folder, _ in manifests.values():
         subprocess.run([py, REPO / "core/build_ext.py", "--stock", a.stock, "--out", work / "ext", folder], check=True)
 

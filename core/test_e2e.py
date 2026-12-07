@@ -19,7 +19,8 @@ disk holding Album Artists and a copy of hello built before extensions carried a
 to Music through the core, goes to the end of Music
 and chooses hello's item; a ninth does the same with French chosen. A tenth boots a disk holding
 research/0046-setting-item, which adds an On/Off item to Settings, chooses the item once, and reads back the file
-it saves. Needs Apple's
+it saves. Two more open About on the plain disk: one with stock firmware, which reads 3.1.1, and one with a core
+built with a release's version, which reads RainbOS 0.1 (3.1.1). Needs Apple's
 Firmware-4.3.1.1, which is not in this repository, and built copies of rainbow-emu, the installer and testlib.
 paths.py finds them, through these variables:
 
@@ -101,10 +102,17 @@ API = "{}\\.{}".format(*api_version())
 HELLO_VERSION = re.escape(json.loads((REPO / "extensions/hello/extension.json").read_text())["version"])
 # A site the core hooks: the resource lookup's exit, and the instruction stock holds there.
 CORE_SITE, CORE_SITE_STOCK = next((site, word) for site, word, stub, _ in HOOKS if stub == "hook_resource")
-# The About screen's Version row, rows 93 to 107 of the screen, as hello draws it: the SHA-256 of the pixels,
-# recorded from a run whose screenshot was checked by eye. Only the hash is kept.
+# The About screen's Version row, rows 93 to 107 of the screen: the SHA-256 of the pixels, each recorded from a run
+# whose screenshot was checked by eye. Only the hashes are kept. Stock reads 3.1.1; the core reads RainbOS, its
+# version and Apple's in brackets, "dev" when built without a release's version; hello replaces it with Hello. The
+# core's text is too wide for the row beside Apple's label, so Apple shortens the label to "V." or "...".
 VERSION_ROWS = range(93, 108)
-VERSION_ROW_RAINBOS = "8d6e7cebdc03e69cd561fec639ecb0114c6bfbb763bf436df0aca51bd990a520"
+VERSION_ROW_STOCK = "5ca47847bce6c1664b74c17de28c764641b074ab454157a742829f3b85112d75"
+VERSION_ROW_DEV = "c27837a75b18c86e83721530725577d3d6d5a1bacaaec826d8e99b70c2c5c4f0"
+VERSION_ROW_RELEASE = "8eb472e95033685b53a6b8c30a2b1abc4ec8b8c28a1d8e300dcd73eaa6e54014"
+VERSION_ROW_HELLO = "c8520aa6ce931963a98cf5874297457a06d55fe59df822f8bdacef8ca40c4ff8"
+# The release version the release run's core is built with.
+RELEASE_VERSION = "0.1"
 
 
 def run(*cmd):
@@ -158,12 +166,16 @@ class CoreInEmulator(unittest.TestCase):
         WORK.mkdir(parents=True, exist_ok=True)
         cls.build = run(sys.executable, HERE / "build.py", "--stock", STOCK)
         patch = REPO / "build/core/rainbos-core.json"
+        run(sys.executable, HERE / "build.py", "--stock", STOCK, "--version", RELEASE_VERSION, "--out", WORK / "release-core")
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, REPO / "extensions/hello")
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "research/0035-menu-function")
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "extensions/album-artists")
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "research/0046-setting-item")
         hello = (REPO / "build/ext/hello.rbx").read_bytes()
         cls.stock_site = struct.unpack_from("<I", hello, FIRST_HOOK_EXPECT_AT)[0]
+        # hello's one hook, as the load log names it: "about_version_counted at 0x766d4".
+        cls.hello_site = "{} at {:#x}".format(hello[HEADER:HEADER + 24].rstrip(b"\0").decode(),
+                                              struct.unpack_from("<I", hello, FIRST_HOOK_ADDRESS_AT)[0])
         api2 = bytearray(hello)
         struct.pack_into("<H", api2, API_MAJOR_AT, 2)
         newer = bytearray(hello)
@@ -196,6 +208,9 @@ class CoreInEmulator(unittest.TestCase):
         run(INSTALLER, "backup", "--file", stock_area, "--out", base)
         area = WORK / "area.bin"
         cls.installer = run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", patch, "--out", area)
+        release_area = WORK / "release-area.bin"
+        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "release-core/rainbos-core.json",
+            "--out", release_area)
 
         (WORK / "hello.txt").write_bytes(HELLO)
         disk = WORK / "lib100.img"
@@ -212,14 +227,14 @@ class CoreInEmulator(unittest.TestCase):
 
         cls.reports, cls.loads, cls.logs, cls.files = {}, {}, {}, {}
 
-        def start(name, script, power, disk):
+        def start(name, script, power, disk, firmware=area):
             (WORK / f"{name}.txt").write_text(script)
             out = WORK / name
             shutil.rmtree(out, ignore_errors=True)
             (WORK / f"{name}.img").unlink(missing_ok=True)
             out.mkdir()
             return subprocess.Popen(
-                [str(EMU), "--firmware", str(area), "--disk", str(disk), "--board", "0x50013", "--quiet", "--power", power,
+                [str(EMU), "--firmware", str(firmware), "--disk", str(disk), "--board", "0x50013", "--quiet", "--power", power,
                  "--script", str(WORK / f"{name}.txt"), "--out", str(out), "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
@@ -238,13 +253,14 @@ class CoreInEmulator(unittest.TestCase):
                 cls.files[name, path] = text
             cls.reports[name], cls.loads[name] = cls.files[name, "heap.txt"], cls.files[name, "load.txt"]
 
-        runs = {name: start(name, script, power, disk) for name, script, power, disk in (
+        runs = {name: start(name, script, power, disk, *firmware) for name, script, power, disk, *firmware in (
             ("held", HELD, "battery", ext_disk), ("ext", PLAIN, "battery", ext_disk), ("bad", PLAIN, "battery", bad_disk),
             ("plain", PLAIN, "battery", disk), ("usb", PLAIN, "usb", disk),
             ("menu", MENU, "battery", WORK / "lib100-menu.img"),
             ("items", ITEMS, "battery", WORK / "lib100-items.img"),
             ("french", ITEMS_FRENCH, "battery", WORK / "lib100-items.img"),
-            ("setting", SETTING, "battery", WORK / "lib100-setting.img"))}
+            ("setting", SETTING, "battery", WORK / "lib100-setting.img"),
+            ("stock", PLAIN, "battery", disk, stock_area), ("release", PLAIN, "battery", disk, release_area))}
         for name, p in runs.items():
             finish(name, p)
         if (WORK / "menu.img").exists():
@@ -279,25 +295,32 @@ class CoreInEmulator(unittest.TestCase):
     def test_nothing_is_written_on_external_power_where_a_host_may_have_the_volume(self):
         self.assertIsNone(self.reports["usb"], self.reports["usb"])
 
-    def test_the_extension_loads_and_the_about_screen_shows_rainbos(self):
-        self.assertRegex(self.load("ext"),
+    def test_the_about_screen_shows_rainbos_with_the_cores_version_and_apples(self):
+        self.assertEqual(version_row(self.about("stock")), VERSION_ROW_STOCK)
+        self.assertEqual(version_row(self.about("plain")), VERSION_ROW_DEV)
+        self.assertEqual(version_row(self.about("release")), VERSION_ROW_RELEASE)
+
+    def test_the_extension_loads_and_its_hook_shows_hello_on_the_about_screen(self):
+        load = self.load("ext")
+        self.assertRegex(load,
                          rf"(?im)^load hello2?\.rbx version {HELLO_VERSION}: API {API}, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
-        self.assertIn("hook about_version at 0x766c4", self.load("ext"))
-        self.assertEqual(version_row(self.about("ext")), VERSION_ROW_RAINBOS)
+        self.assertIn(f"hook {self.hello_site}", load)
+        self.assertIn("hello: the About screen's version reads Hello", load)
+        self.assertEqual(version_row(self.about("ext")), VERSION_ROW_HELLO)
 
     def test_holding_menu_and_play_boots_stock_behaviour_with_no_extension_loaded(self):
         load = self.load("held")
         self.assertIn("safe boot: held, no extensions loaded", load)
         self.assertNotIn("load ", load)
-        self.assertEqual(version_row(self.about("held")), version_row(self.about("plain")))
+        self.assertEqual(version_row(self.about("held")), VERSION_ROW_DEV)
 
     def test_an_extension_whose_hook_site_holds_another_instruction_is_refused(self):
-        self.assertRegex(self.load("bad"), rf"(?im)^refuse badsite\.rbx: differs: about_version at 0x766c4 holds "
+        self.assertRegex(self.load("bad"), rf"(?im)^refuse badsite\.rbx: differs: {self.hello_site} holds "
                                            rf"{self.stock_site:#x}, not {self.stock_site ^ 1:#x}$")
-        self.assertEqual(version_row(self.about("bad")), version_row(self.about("plain")))
+        self.assertEqual(version_row(self.about("bad")), VERSION_ROW_DEV)
 
     def test_an_extension_that_hooks_one_site_twice_is_refused(self):
-        self.assertRegex(self.load("bad"), r"(?im)^refuse twice\.rbx: damaged: two hooks at about_version at 0x766c4$")
+        self.assertRegex(self.load("bad"), rf"(?im)^refuse twice\.rbx: damaged: two hooks at {self.hello_site}$")
 
     def test_a_second_copy_of_a_loaded_extension_is_refused_as_a_duplicate(self):
         load = self.load("ext")
@@ -310,7 +333,7 @@ class CoreInEmulator(unittest.TestCase):
         load = self.load("ext")
         first = re.search(r"(?im)^load (hello2?\.rbx)\b", load)
         self.assertIsNotNone(first, load)
-        self.assertRegex(load, rf"(?im)^refuse other\.rbx: taken: about_version at 0x766c4 is taken by {first.group(1)}$")
+        self.assertRegex(load, rf"(?im)^refuse other\.rbx: taken: {self.hello_site} is taken by {first.group(1)}$")
 
     def test_an_extension_hooking_a_site_the_core_holds_is_refused_with_the_core_as_holder(self):
         self.assertRegex(self.load("ext"), rf"(?im)^refuse coresite\.rbx: taken: resource_exit at {CORE_SITE:#x} is "
@@ -327,7 +350,7 @@ class CoreInEmulator(unittest.TestCase):
         self.assertRegex(load, r"(?im)^refuse cut\.rbx: damaged: the file is shorter than its header says, \d+ bytes$")
         self.assertRegex(load, r"(?im)^refuse big\.rbx: damaged: its header gives sizes the loader does not accept$")
         self.assertIn("end of script", self.logs["ext"])
-        self.assertEqual(version_row(self.about("ext")), VERSION_ROW_RAINBOS)
+        self.assertEqual(version_row(self.about("ext")), VERSION_ROW_HELLO)
 
     def test_the_core_and_extension_builds_are_reproducible(self):
         def build(out):

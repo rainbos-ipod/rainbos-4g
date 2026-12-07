@@ -64,6 +64,24 @@ hook_resource_displaced:
     ldr     r0, [sp, #4]
     mov     pc, lr
 
+@ The About screen's version, 0x7669c, after 0x128b4c has formatted Apple's version as a C string at sp + 4, in a
+@ buffer of 100 bytes, and before 0x465d0 converts it for the screen (ticket 0115). core_about_version(text)
+@ rewrites it. The call to 0x128b4c spent lr, so it is free here.
+    .global hook_about_version
+hook_about_version:
+    stmfd   sp!, {r0-r4, r12, lr}
+    mrs     r4, cpsr
+    stmfd   sp!, {r4}
+    add     r0, sp, #(8 * 4 + 4)
+    bl      core_about_version
+    ldmfd   sp!, {r4}
+    msr     cpsr_f, r4
+    ldmfd   sp!, {r0-r4, r12, lr}
+    .global hook_about_version_displaced
+hook_about_version_displaced:
+    mov     r2, #0xff
+    mov     pc, lr
+
 @ The script engine's global lookup, 0x949d0, at its not-found exit. A `b` replaces the exit's first instruction,
 @ so this runs the whole exit: it asks the core for a function object for the ID, and stores that, or nil as the
 @ stock exit does, in the caller's slot. Registers as the lookup leaves them: r4 the slot, r5 the found flag, r6
