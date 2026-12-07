@@ -63,6 +63,11 @@ hook_dsp_out_displaced:
 @ has gone.
 HOOK hook_artists_recount, core_artists_recount, mov r4, r0
 
+@ Disk mode's unmount, 0xbb7fc, after its push and the call that found the data volume, which spent lr: a computer
+@ has set the player's configuration over USB, and 0xbb7fc is about to unmount the volume, retrying while any file
+@ on it is open (ticket 0125). core_unmount tells the extensions that asked, so that each closes its files.
+HOOK hook_unmount, core_unmount, mov r4, r0
+
 @ The resource lookup 0x75584 at its exit, before it loads the result: r5 the type, r6 the ID, and the result at
 @ sp + 4, 0 if nothing in the chain answered. core_resource(type, id, &result) may replace the result. The
 @ function pushed lr on entry and pops pc, so lr is free here.

@@ -1,11 +1,11 @@
-/* The RainbOS 4G extension interface, API 1.6. An extension includes this header, binds Apple's functions through
+/* The RainbOS 4G extension interface, API 1.7. An extension includes this header, binds Apple's functions through
  * the symbol file apple.ld, and is packed by core/build_ext.py into a container the core loads at boot. */
 
 #ifndef RAINBOS_H
 #define RAINBOS_H
 
 #define RAINBOS_API_MAJOR 1
-#define RAINBOS_API_MINOR 6
+#define RAINBOS_API_MINOR 7
 
 typedef unsigned int rainbos_u32;
 
@@ -130,6 +130,13 @@ struct rainbos_api {
      * number run in the order they were added. Call it from rainbos_init. Returns 0, or -1 when the core's table of
      * 8 is full. */
     int (*add_audio)(unsigned order, rainbos_audio stage);
+    /* API 1.7. Has the core call fn just before disk mode unmounts the data volume, when a computer has taken the
+     * player over USB: 3.1.1 waits while any file on the volume is open, and the computer gets the disk only after.
+     * fn closes every file the extension holds open; the computer may change them, so open them again afterwards.
+     * It runs in the interface task, the one menus, lists and most of Apple's file access run in, and the core calls
+     * each in load order. Call it from rainbos_init. Returns 0, or -1 when fn is 0 or the core's table of 16 is
+     * full. */
+    int (*on_unmount)(void (*fn)(void));
 };
 
 /* The core calls this once, after loading the extension and before installing its hooks. */

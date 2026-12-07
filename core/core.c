@@ -824,6 +824,30 @@ static int api_replace_resource(u32 type, int id, const void *stock, const void 
     return -1;
 }
 
+/* Ticket 0125. The functions extensions gave on_unmount, in the order they gave them, which is load order. */
+#define MAX_UNMOUNT 16
+static void (*unmount_fns[MAX_UNMOUNT])(void);
+static u32 n_unmount;
+
+static int api_on_unmount(void (*fn)(void))
+{
+    if (!fn || n_unmount == MAX_UNMOUNT)
+        return -1;
+    unmount_fns[n_unmount++] = fn;
+    return 0;
+}
+
+/* Called from hook_unmount at 0xbb804, in the interface task, as disk mode is about to unmount the data volume:
+ * 0xbb7fc retries every millisecond while any file on it is open, and the computer gets the disk only after that.
+ * Each extension that asked closes what it holds. The core keeps no file open between events, so it has nothing of
+ * its own to close; on external power it writes no report either. */
+void core_unmount(void)
+{
+    init();
+    for (u32 i = 0; i < n_unmount; i++)
+        unmount_fns[i]();
+}
+
 static void *api_alloc(u32 bytes);
 static void counted_free(void *block);
 
@@ -831,6 +855,7 @@ static const struct rainbos_api api = {
     RAINBOS_API_MAJOR, RAINBOS_API_MINOR, api_log, api_register_function, api_patch_word,
     api_register_string, api_add_menu_item, api_register_value, api_add_setting,
     list_open, list_redraw, list_close, api_alloc, counted_free, api_replace_resource, core_add_audio,
+    api_on_unmount,
 };
 
 /* Formats v at p, for log lines written outside the boot task, which must not share `line`. */
