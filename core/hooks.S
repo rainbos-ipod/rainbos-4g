@@ -40,6 +40,25 @@ HOOK hook_event, core_event, ldr r4, [r5, #0x20]
 @ have spent it, so it is free.
 HOOK hook_eq_precut, core_eq_precut, mov r0, #1
 
+@ The output's audio stages (ticket 0107, audio.c). The DSP chain 0x115b68, on the CPU's output worker, has run the
+@ EQ on the slot: r6 the slot, r0 its length in bytes. core_audio(slot, bytes) runs the stages on it in place. The
+@ chain pushed lr on entry and its call at 0x115c18 spent it, so it is free.
+    .global hook_dsp_out
+hook_dsp_out:
+    stmfd   sp!, {r0-r4, r12, lr}
+    mrs     r4, cpsr
+    stmfd   sp!, {r4}
+    mov     r1, r0
+    mov     r0, r6
+    bl      core_audio
+    ldmfd   sp!, {r4}
+    msr     cpsr_f, r4
+    ldmfd   sp!, {r0-r4, r12, lr}
+    .global hook_dsp_out_displaced
+hook_dsp_out_displaced:
+    mov     r4, r0
+    mov     pc, lr
+
 @ Apple's Artists count 0xe0498, after its push, as Artists or Album Artists opens: the extension list (list.c)
 @ has gone.
 HOOK hook_artists_recount, core_artists_recount, mov r4, r0
