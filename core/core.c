@@ -68,9 +68,10 @@ extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displace
 #define CACHE_REQUEST 0x31cc8
 #define CACHE_REQUEST_APPLE 0xe3a02080u
 #define CACHE_REQUEST_FLASH 0xe3a02020u
-/* On the player, two AAC files over 8 MiB restarted it with 32 blocks. Every disk keeps Apple's request until
- * ticket 0057 finds why. */
-#define FLASH_RESIZE 0
+/* Flash asks for 32 blocks. Ticket 0057 found no firmware fault behind the player's restarts with 32 blocks; the one
+ * fault a smaller cache reaches, Apple's read at the end of a file (0x57b98), the core fixes. Safe boot keeps
+ * Apple's request, as a way back if the player disagrees. */
+#define FLASH_RESIZE 1
 #define CACHE_OBJECT 0xb64
 #define CACHE_GOT 0xc
 
@@ -618,7 +619,7 @@ static enum disk_kind classify_disk(const char *model, const char *firmware)
 
 /* Names the disk in the report. With FLASH_RESIZE on, flash asks for an 8 MiB read-ahead cache instead of Apple's
  * 32 MiB, while a hard disk keeps Apple's request because the cache lets the drive spin down between reads. Safe
- * boot would keep that too: it turns extensions off, and this is the core's. */
+ * boot keeps Apple's request on every disk. */
 static void size_cache(void)
 {
     char model[ATA_MODEL_BYTES + 1], firmware[ATA_FIRMWARE_BYTES + 1];
@@ -637,7 +638,8 @@ static void size_cache(void)
     }
     end_line();
     put("cache request: ");
-    if (kind == DISK_FLASH && FLASH_RESIZE && api_patch_word(CACHE_REQUEST, CACHE_REQUEST_APPLE, CACHE_REQUEST_FLASH) == 0)
+    if (kind == DISK_FLASH && FLASH_RESIZE && !state.safe_boot &&
+        api_patch_word(CACHE_REQUEST, CACHE_REQUEST_APPLE, CACHE_REQUEST_FLASH) == 0)
         put("32 blocks");
     else
         put("128 blocks, Apple's");
