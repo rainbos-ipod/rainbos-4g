@@ -73,15 +73,8 @@ extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displace
 #define ATA_MODEL_BYTES 40
 #define ATA_FIRMWARE 0x3b
 #define ATA_FIRMWARE_BYTES 8
-/* The music read-ahead cache. 0x31c9c asks 0x49d40 for blocks of 256 KiB with `mov r2, #0x80` at 0x31cc8, then
- * 0x49d40 stores how many it got at +0xc in the cache object: the first word of the parse driver's argument plus
- * 0xb64. */
-#define CACHE_REQUEST 0x31cc8
-#define CACHE_REQUEST_APPLE 0xe3a02080u
-#define CACHE_REQUEST_FLASH 0xe3a02020u
-/* On the player, two AAC files over 8 MiB restarted it with 32 blocks. Every disk keeps Apple's request until
- * ticket 0057 finds why. */
-#define FLASH_RESIZE 0
+/* The music read-ahead cache: 0x49d40 stores how many 256 KiB blocks it got at +0xc in the cache object, the
+ * first word of the parse driver's argument plus 0xb64. The core leaves its size to Apple. */
 #define CACHE_OBJECT 0xb64
 #define CACHE_GOT 0xc
 
@@ -627,10 +620,8 @@ static enum disk_kind classify_disk(const char *model, const char *firmware)
     return hard_disk_model(model) ? DISK_HARD : DISK_FLASH;
 }
 
-/* Names the disk in the report. With FLASH_RESIZE on, flash asks for an 8 MiB read-ahead cache instead of Apple's
- * 32 MiB, while a hard disk keeps Apple's request because the cache lets the drive spin down between reads. Safe
- * boot would keep that too: it turns extensions off, and this is the core's. */
-static void size_cache(void)
+/* Names the disk in the report. */
+static void report_disk(void)
 {
     char model[ATA_MODEL_BYTES + 1], firmware[ATA_FIRMWARE_BYTES + 1];
     u32 device = REG32(ATA_DEVICE);
@@ -646,12 +637,6 @@ static void size_cache(void)
         put(firmware);
         put("\"");
     }
-    end_line();
-    put("cache request: ");
-    if (kind == DISK_FLASH && FLASH_RESIZE && api_patch_word(CACHE_REQUEST, CACHE_REQUEST_APPLE, CACHE_REQUEST_FLASH) == 0)
-        put("32 blocks");
-    else
-        put("128 blocks, Apple's");
     end_line();
 }
 
@@ -679,7 +664,7 @@ static void boot(void)
     put_hex(REG32(GPIOD_INPUT));
     put(")");
     end_line();
-    size_cache();
+    report_disk();
     read_hello();
     state.header_len = state.len;
 }
