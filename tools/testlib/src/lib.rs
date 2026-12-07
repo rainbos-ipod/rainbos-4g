@@ -24,6 +24,8 @@ pub struct ImageOptions {
     pub volume_mib: u64,
     /// Extra files, each a volume path with `/` between folders and its content.
     pub files: Vec<(String, Vec<u8>)>,
+    /// An iTunesDB to put on the volume in place of the generated one, such as a copy of a player's.
+    pub database: Option<Vec<u8>>,
 }
 
 pub struct Built {
@@ -34,7 +36,7 @@ pub struct Built {
 
 pub fn build(opts: &ImageOptions) -> Built {
     let library = library::build(&opts.library);
-    let database = itunesdb::build(&library);
+    let database = opts.database.clone().unwrap_or_else(|| itunesdb::build(&library));
     let volume = disk::build_volume(&library, &database, &opts.files, opts.cluster_bytes, opts.volume_mib << 20);
     Built { library, database, volume }
 }
@@ -102,10 +104,11 @@ mod tests {
     #[test]
     fn the_same_options_build_the_same_volume() {
         let opts = ImageOptions {
-            library: library::Options { tracks: 200, seed: 3, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false },
+            library: library::Options { tracks: 200, seed: 3, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false },
             cluster_bytes: 4096,
             volume_mib: 0,
             files: Vec::new(),
+            database: None,
         };
         assert!(build(&opts).volume == build(&opts).volume);
     }
@@ -113,10 +116,11 @@ mod tests {
     #[test]
     fn an_added_file_reads_back_out_of_the_disk_by_its_volume_path() {
         let opts = ImageOptions {
-            library: library::Options { tracks: 5, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false },
+            library: library::Options { tracks: 5, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false },
             cluster_bytes: 4096,
             volume_mib: 0,
             files: vec![("RainbOS/hello.txt".into(), b"hello, player\n".to_vec())],
+            database: None,
         };
         let disk = disk::image(&build(&opts).volume);
         assert_eq!(read_file(&disk, "RainbOS/hello.txt").unwrap(), b"hello, player\n");
@@ -131,6 +135,7 @@ mod tests {
             cluster_bytes: 4096,
             volume_mib: 0,
             files: vec![("RainbOS/hello.txt".into(), b"hello\n".to_vec())],
+            database: None,
         };
         let built = build(&opts);
         let dir = std::env::temp_dir().join(format!("testlib-export-{}", std::process::id()));
@@ -172,6 +177,7 @@ mod tests {
             cluster_bytes: 4096,
             volume_mib: 0,
             files: Vec::new(),
+            database: None,
         };
         let built = build(&opts);
         let disk = disk::image(&built.volume);
@@ -214,6 +220,7 @@ mod tests {
             cluster_bytes: 4096,
             volume_mib: 0,
             files: Vec::new(),
+            database: None,
         };
         let built = build(&opts);
         let disk = disk::image(&built.volume);

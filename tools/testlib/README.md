@@ -93,6 +93,20 @@ Anthology of Unreasonably Long Album Names", and that album's first two songs "A
 Several Long Winding Roads" and "Aardvark Reprise Which Also Goes On Far Too Long to Fit". Each is too wide for a
 row and sorts first. Everything else is as it is without the option. The long-names extension's test uses it.
 
+`--podcasts` adds two podcast shows after the other tracks, as iTunes 4.9 writes them: a podcast section (`mhsd` type
+3) before the plain one, holding the playlists and a podcast playlist (`mhyp +0x2a` set) whose items group each
+show's episodes under a show item, and each episode's description as a kind 14 string. "Rainbow Cast" has Long
+Description, whose description is HTML with paragraphs, a line break, bold, a link, entities and an address too wide
+for a row, Short Description, and No Description, with none; "Second Show" has five episodes with 4,000-character
+plain descriptions, so that what descriptions take in the heap shows. Episodes are songs by "Rainbow Test Podcasts"
+with the genre Podcast and the song audio, marked as iTunes marks episodes (skip when shuffling, remember the
+position, media type 4); they are not in Rainbow Test. Everything else is as it is without the option. 3.1.1's
+reading of these is in [ticket 0051's findings](../../../rainbow-ipod-installer/docs/research/podcasts-on-3-1-1.md).
+The podcast-descriptions extension's test uses it.
+
+`--itunesdb <file>` puts the file on the volume as `iPod_Control/iTunes/iTunesDB` in place of the generated one,
+such as a copy of a player's database, kept outside the repository; the songs' files are still the generated ones.
+
 `--late-cover <file>` adds another two-song album by "Rainbow Test Late" each time it is given, "Late Cover 1",
 "Late Cover 2" and so on, whose MP3s embed the picture file, JPEG or PNG, as the front cover in an ID3v2.3 `APIC`
 frame typed by its first bytes. `--late-cover-m4a <file>` does the same with MP4 songs that hold the picture in

@@ -50,7 +50,7 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 
 - [`core/`](core/): the RainbOS core: About's Version row reading "RainbOS 0.1", a safe-boot check, a crash screen
   that leaves out the extension that crashed, a heap report on the data volume, the extension
-  loader, extension strings, menu items, Settings items and lists, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
+  loader, extension strings, menu items, Settings items, lists and Options on a hold of Select, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
 - [`sdk/`](sdk/): the extension interface: `rainbos.h`, the API, and `apple.ld`, the symbol file of Apple's
   functions and the named hook sites.
 - [`extensions/`](extensions/): the project's extensions. `hello` shows "Hello" as the version on the About
@@ -70,8 +70,12 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   `up-next` adds Play Next and Play Last to a hold of Select on a song, album or artist, and an Up Next list to Music, with
   its own end-to-end test.
   `long-names` scrolls the highlighted row of a music list when its name is too wide, with its own end-to-end test.
+  `descriptions` gives back the heap 3.1.1 spends on podcast descriptions and shows an episode's description from
+  a hold of Select, with its own end-to-end test.
   `quick-scroll` shows a large letter when the wheel spins fast in Songs, Artists, Albums, Genres and Composers, and
   each step of the wheel then jumps a letter, with its own end-to-end test.
+  `flash-cache` makes a flash disk's read-ahead cache 8 MiB instead of Apple's 32 MiB, which frees about 16 MB of
+  heap, and leaves a hard disk's alone; `core/test_memory.py` tests it.
   `chapters` adds Chapters to a hold of Select on an episode, book or song with chapters, which lists them by time
   and name and plays from the one chosen, with its own end-to-end test.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
