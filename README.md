@@ -72,6 +72,8 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   `long-names` scrolls the highlighted row of a music list when its name is too wide, with its own end-to-end test.
   `quick-scroll` shows a large letter when the wheel spins fast in Songs, Artists, Albums, Genres and Composers, and
   each step of the wheel then jumps a letter, with its own end-to-end test.
+  `flash-cache` makes a flash disk's read-ahead cache 8 MiB instead of Apple's 32 MiB, which frees about 16 MB of
+  heap, and leaves a hard disk's alone; `core/test_memory.py` tests it.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.

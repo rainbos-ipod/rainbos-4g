@@ -19,6 +19,10 @@
     "sha256": "3d5c2d622614e1af0b469e1a4575fead58a377284bd5eb3d1c68e4f524ab5db9",
     "version": "1.0"
   },
+  "flash-cache": {
+    "sha256": "cb16590fc6b2779561d4ee2fb6ef7a92160ecda6e21457b8e46eaa58f7487ba9",
+    "version": "1.0"
+  },
   "gapless": {
     "sha256": "39bb07389b56f36e54fceb5cd88efa1c32a04a9287e8c7142e0cb74fcec37014",
     "version": "1.0"
