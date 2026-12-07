@@ -248,3 +248,15 @@ site_marquee_stepped = 0xc4370; /* 0xc42e8 has stepped the text and set the paus
                                    before that; mov r0, r4 */
 site_marquee_pause   = 0xd2ad4; /* 0xd2a78 times a pause with the offset not 0, as r0 * 3 / 10: r0 the start pause,
                                    r4 the view; add r0, r0, r0, lsl #1 */
+
+/* Chapters, ticket 0136, on ticket 0135's findings (docs/research/podcasts-on-3-1-1.md, the database chapter object).
+   A track record holds its database chapter list (kind 17) as an object at + 0xa8, or 0, and its path below
+   iPod_Control\Music at + 0xb0, NUL-terminated, at most 35 characters, with backslashes. */
+apple_chapter_count  = 0x3d67c;  /* (object) -> how many chapters */
+apple_chapter_start  = 0x3d638;  /* (object, n) -> chapter n's start in ms, n from 1 */
+apple_chapter_name   = 0x3d198;  /* (object, ms, 'name', 0, bytes, buf) -> 0 and the name of the chapter playing at ms
+                                    in buf, a halfword count of UTF-16 units and the units; -50 when the list's hedr
+                                    says it has no names */
+apple_play_row       = 0xa781c;  /* (manager, row): Select on an episode, which makes the playing queue of the browse
+                                    list's row alone and starts it, "1 of 1" */
+apple_play_seek      = 0xa9c14;  /* (audio, ms): moves the playing track to ms, as Next does to a chapter */

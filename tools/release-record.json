@@ -11,6 +11,10 @@
     "sha256": "885c27a37914eed2620f519d896d0b424de2b5041bce115f5b259cea18b6411f",
     "version": "1.0"
   },
+  "chapters": {
+    "sha256": "1b05ba2ed17deb350ee0e3703fe81e0348a452bbe7bf077d57882217c345a419",
+    "version": "1.0"
+  },
   "crossfeed": {
     "sha256": "e1e90926bf79f49e876eb2be447e6aec1223df0c203e51de41bd1b5a2eee504a",
     "version": "1.1"
