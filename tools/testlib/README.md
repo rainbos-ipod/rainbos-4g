@@ -98,11 +98,16 @@ row and sorts first. Everything else is as it is without the option. The long-na
 show's episodes under a show item, and each episode's description as a kind 14 string. "Rainbow Cast" has Long
 Description, whose description is HTML with paragraphs, a line break, bold, a link, entities and an address too wide
 for a row, Short Description, and No Description, with none; "Second Show" has five episodes with 4,000-character
-plain descriptions, so that what descriptions take in the heap shows. Episodes are songs by "Rainbow Test Podcasts"
-with the genre Podcast and the song audio, marked as iTunes marks episodes (skip when shuffling, remember the
-position, media type 4); they are not in Rainbow Test. Everything else is as it is without the option. 3.1.1's
-reading of these is in [ticket 0051's findings](../../../rainbow-ipod-installer/docs/research/podcasts-on-3-1-1.md).
-The podcast-descriptions extension's test uses it.
+plain descriptions, so that what descriptions take in the heap shows. Long Description also has a chapter list
+(kind 17) as iTunes writes one, "Opening", "The Story", "Listener Mail" and "Closing", each a quarter of the episode.
+Episodes are songs by "Rainbow Test Podcasts" with the genre Podcast and the song audio, marked as iTunes marks
+episodes: the podcast flag at `mhit +0xa7`, skip when shuffling, remember the position, a release date of 1 January
+2026 at `+0x8c` and media type 4; they are not in Rainbow Test. The podcast flag is what makes stock 3.1.1 play an
+episode on its podcast Now Playing, which shows the chapter's title above the bar at the first Select and the show
+notes (title, release date, length and description) at the second, as the player does with iTunes' episodes.
+Everything else is as it is without the option. 3.1.1's reading of these is in
+[podcasts on 3.1.1](../../../rainbow-ipod-installer/docs/research/podcasts-on-3-1-1.md), and
+`tools/test_testlib_podcasts.py` checks those screens on stock 3.1.1.
 
 `--itunesdb <file>` puts the file on the volume as `iPod_Control/iTunes/iTunesDB` in place of the generated one,
 such as a copy of a player's database, kept outside the repository; the songs' files are still the generated ones.

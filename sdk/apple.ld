@@ -260,3 +260,15 @@ apple_chapter_name   = 0x3d198;  /* (object, ms, 'name', 0, bytes, buf) -> 0 and
 apple_play_row       = 0xa781c;  /* (manager, row): Select on an episode, which makes the playing queue of the browse
                                     list's row alone and starts it, "1 of 1" */
 apple_play_seek      = 0xa9c14;  /* (audio, ms): moves the playing track to ms, as Next does to a chapter */
+/* The chapter counter on Now Playing, ticket 0141. Now Playing's string provider 0x7492c answers 'Str ' 0x3326, the
+   counter "3 of 12" at the top left, by formatting the playing item's place in its queue into provider + 0x1480, a
+   64-byte UTF-8 buffer, and 0x3323, the elapsed time, about six times a second while Now Playing shows; it asks for
+   0x3326 only as Now Playing builds or redraws the counter's text view. Inside 0x7492c the view that asked is the
+   word at sp + 0x428, and a text view's string ID is the halfword at view + 0x1c. Both chapter calls take the
+   database object when the playing track has one and the AAC chapter table otherwise. */
+site_np_counter      = 0x74f0c;  /* the provider has formatted the counter at r5, provider + 0x1480; mov r0, r5 */
+site_np_elapsed      = 0x74e74;  /* the provider answers the elapsed time, r5 the provider; mov r0, r5 */
+apple_audio_chapters = 0xa80ac;  /* (audio, &count) -> 0 and the playing track's chapter count, or an error when it
+                                    has none */
+apple_audio_chapter  = 0xa81a8;  /* (audio, &index, &start) -> 0, the playing chapter from 0 and its start in ms, or
+                                    an error */
