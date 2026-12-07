@@ -168,9 +168,10 @@ class NowPlayingListInEmulator(unittest.TestCase):
         for n in sorted({n for n, _ in RUNS.values()}):
             if not (WORK / f"lib{n}.img").exists():
                 run(TESTLIB, "--tracks", n, "--audio", "--out", WORK / f"lib{n}.img")
-        if not (WORK / "lib5000-up-next.img").exists():
-            run(TESTLIB, "--tracks", 5000, "--audio", "--add", f"RainbOS/ext/up-next.rbx={WORK / 'up-next.rbx'}",
-                "--out", WORK / "lib5000-up-next.img")
+        # Built every time: it holds the Up Next just built, and a copy left from an older build can be refused by
+        # the core, as one hooking 0xb1cd4 was once the core held it (API 1.8).
+        run(TESTLIB, "--tracks", 5000, "--audio", "--add", f"RainbOS/ext/up-next.rbx={WORK / 'up-next.rbx'}",
+            "--out", WORK / "lib5000-up-next.img")
 
         def one(job):
             name, firmware = job
