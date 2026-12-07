@@ -42,10 +42,12 @@ a crash screen. The core does twelve things.
   IDENTIFY reply in the ATA device object at `*0x1041fb90`. A disk is a hard disk when the model names Toshiba,
   Samsung or Hitachi or has a word starting `MK`, `HS`, `HTC`, `HTS` or `HMS` and a digit, unless the model or
   revision says iFlash; any other disk is flash, as RepriseOS decides on the Classic. The core names the disk in the
-  report. It can rewrite `mov r2, #0x80` at `0x31cc8` to ask for 32 blocks, 8 MiB, on flash, but `FLASH_RESIZE` keeps
-  that off: on the player, two AAC files over 8 MiB restarted it with that cache, and
+  report. On flash it rewrites `mov r2, #0x80` at `0x31cc8` to ask for 32 blocks, 8 MiB, which leaves about 16 MB
+  more heap. Safe boot keeps Apple's request on every disk. Two AAC files over 8 MiB restarted the development player,
+  whose battery is faulty, with that cache;
   [ticket 0057](../../rainbow-ipod-installer/issues/initial-research/0057-why-the-player-restarts-on-some-tracks-with-a-smaller-read-ahead-cache.md)
-  asks why.
+  found no firmware fault behind it in the emulator, and the one fault a smaller cache reaches, Apple's read at the
+  end of a file, the core fixes at `0x57b98`. `FLASH_RESIZE` in `core.c` turns the rewrite off.
 - **One file read.** It reads `RainbOS\hello.txt` from the data volume through Apple's file layer, open, read and
   close, and copies the first 48 bytes into the report.
 - **Heap report.** It writes `RainbOS\heap.txt`: free heap (`0x103ca088`), used bytes, the allocation count, a
@@ -164,10 +166,12 @@ disk off no report powers it on while the music plays, and that a sample taken m
 takes about 40 s.
 
 `test_memory.py` boots rainbow-emu with `--disk-kind flash` and with the default hard disk on 100 tracks, and checks
-that the report names each disk and that the cache keeps Apple's 95 blocks. Three more tests check a 32-block flash
-cache: 17.5 MB free at the menus, a 12-hour audiobook playing for 150 s, and Shuffle Songs on 30,000 tracks. They
-passed in the emulator and are skipped while `FLASH_RESIZE` is off. The run takes about 5 s, or five minutes with
-them.
+that the report names each disk, that the hard disk and a flash disk in safe boot keep Apple's 95 blocks, and that
+flash gets 32 blocks and 17.5 MB free at the menus. Three more runs play on the 32-block cache: a 12-hour audiobook
+for 150 s, Shuffle Songs on 30,000 tracks, and a 12.7 MB AAC song with `moov` after `mdat`, laid out as the files
+that restarted the player, scrubbed past its first 8 MiB, where it must keep playing sound.
+`research/0057-flash-cache/song_image.py` builds that song's disk; the song is encoded with macOS's `afconvert`,
+and its test is skipped without it. The run takes about five minutes.
 
 `test_eq.py` boots stock 3.1.1 and the core on 5-track `testlib` disks whose songs are 100 Hz, 1 kHz and 10 kHz
 sines at -6 dBFS, chooses a row of Settings > EQ, plays the first song and records 3 s of the I2S output with
