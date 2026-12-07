@@ -18,9 +18,9 @@ for 5 s, unplugging it and waiting 5 s more:
 - all: the core with every extension, which then opens Now Playing on a song whose album has art.
 - art: the same Now Playing on the same disk with no USB connection, for comparison.
 
-Four more play music before the cable goes in (ticket 0123): the core alone and the core with every extension each
-play a song for 5 s and plug USB in with it playing, or paused a second before. They leave it in for 12 s, unplug,
-and press Play, which plays again from the menus.
+Six more play music before the cable goes in (ticket 0123): stock, the core alone and the core with every extension
+each play a song for 5 s and plug USB in with it playing, or paused a second before. They leave it in for 15 s,
+unplug, and press Play, which plays again from the menus.
 
 Two more boot the core with research/0125-unmount-notice's hold-a and hold-b, which each keep RainbOS/hold.txt open,
 and plug USB in from the main menu for 5 s (ticket 0125). In hold, each gives the core's on_unmount a function that
@@ -29,8 +29,10 @@ moved to 0xbb804, the site the core holds since then.
 
 Each run but art and keep reaches the point where disk mode has unmounted the data volume, 0xbb854, once. Album Art
 kept covers.bin open, so before ticket 0117 disk mode waited for it forever and the computer never saw the disk.
-After music has played, stock on this library sleeps about a second at a time between plugging in and the end of
-the unmount, 7 to 8 s in all, where the core takes about 1.2 s; a 5 s connection ends before stock's unmount does.
+After music has played, the unmount on this library can take a slow path, on stock as with RainbOS, and which run takes
+it depends on timing: the interface task's sleeps last about a second each, and the unmount ends 7 to 9 s after the
+plug instead of about 1.2 s; a 5 s connection ends before it does. After that path stock restarts the player about
+3 s after the cable comes out, and a RainbOS run that took it may do the same; any other run goes back to the menus.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and the installer for covers.bin.
 Everything it writes goes under build/usb.
@@ -81,12 +83,15 @@ SCRIPT = BOOT + USB
 SCRIPT_ALL = BOOT + USB + NOW_PLAYING + "screenshot np-after.png\n"
 # The same Now Playing with no USB connection.
 SCRIPT_ART = BOOT + NOW_PLAYING + "screenshot np.png\n"
-# Ticket 0123: a song plays for 5 s, playing on or paused, and then the cable goes in for 12 s. After unplugging, Play
-# plays again. Songs is Music's fourth row with the core alone.
-PLAYED = {"core": OPEN + TOP + "turn 18\nwait 300ms\n", "all": OPEN + TOP + "turn 24\nwait 300ms\n"}
+# Ticket 0123: a song plays for 5 s, playing on or paused, and then the cable goes in for 15 s. After unplugging, Play
+# plays again. Songs is Music's fourth row on stock and with the core alone.
+# What the emulator says when the firmware restarts the player, which ends the run.
+RESET = "the firmware requested a system reset"
+PLAYED = {"stock": OPEN + TOP + "turn 18\nwait 300ms\n", "core": OPEN + TOP + "turn 18\nwait 300ms\n",
+          "all": OPEN + TOP + "turn 24\nwait 300ms\n"}
 PLAY_SONG = OPEN + TOP + "turn 9\nwait 300ms\npress select\nwait 5s\n"
 PAUSE = "press play\nwait 1s\n"
-USB_PLAYED = ("usb plug\nwait 12s\nusb unplug\nwait 5s\nscreenshot unplugged.png\npress play\nwait 2s\n"
+USB_PLAYED = ("usb plug\nwait 15s\nusb unplug\nwait 5s\nscreenshot unplugged.png\npress play\nwait 2s\n"
               "screenshot replay.png\nwait 1s\nscreenshot replay2.png\n")
 PLAYED_RUNS = {f"{ext}-{how}": BOOT + songs + PLAY_SONG + (PAUSE if how == "paused" else "") + USB_PLAYED
                for ext, songs in PLAYED.items() for how in ("playing", "paused")}
@@ -162,7 +167,7 @@ class UsbInEmulator(unittest.TestCase):
                            f"disk-{kind}.img" if kind in ("hold", "keep") else "disk-all.img")
             script = WORK / cls.SCRIPTS.get(name, "script.txt")
             return subprocess.Popen(
-                [str(EMU), "--firmware", str(STOCK if name == "stock" else area), "--disk", str(disk),
+                [str(EMU), "--firmware", str(STOCK if name.split("-")[0] == "stock" else area), "--disk", str(disk),
                  "--board", "0x50013", "--quiet", "--script", str(script), "--out", str(out),
                  "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -183,7 +188,14 @@ class UsbInEmulator(unittest.TestCase):
     def test_every_run_finishes_its_script(self):
         for name, log in self.logs.items():
             with self.subTest(name):
+                if name in PLAYED_RUNS and self.restarted(name):
+                    continue
                 self.assertIn("end of script", log)
+
+    def restarted(self, name):
+        """Whether the firmware restarted the player after the cable came out, as stock does after a slow unmount."""
+        log = self.logs[name]
+        return RESET in log and log.rindex(RESET) > log.rindex("usb: unplugged")
 
     def test_every_extension_loads(self):
         for ext in EXTENSIONS:
@@ -217,11 +229,16 @@ class UsbInEmulator(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.logs[name].count(f"CPU at {UNMOUNTED}"), 1)
 
-    def test_after_playing_music_and_unplugging_play_plays_again(self):
+    def test_after_playing_music_and_unplugging_play_plays_again_or_the_player_restarts_as_on_stock(self):
         for name in PLAYED_RUNS:
             with self.subTest(name):
+                how = name.split("-")[1]
+                if self.restarted(name):
+                    # Stock restarts too when its unmount took the slow path after the same music.
+                    self.assertTrue(self.restarted(f"stock-{how}"))
+                    continue
                 self.assertEqual(self.screen(name, "unplugged.png", BELOW_TITLE),
-                                 self.screen("core" if name.startswith("core") else "all", "menu.png", BELOW_TITLE))
+                                 self.screen(name.split("-")[0], "menu.png", BELOW_TITLE))
                 # Now Playing, whose song and time move on.
                 self.assertNotEqual(self.screen(name, "replay.png"), self.screen(name, "unplugged.png"))
                 self.assertNotEqual(self.screen(name, "replay2.png"), self.screen(name, "replay.png"))
