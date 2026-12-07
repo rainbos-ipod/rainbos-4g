@@ -104,12 +104,13 @@ HELLO_VERSION = re.escape(json.loads((REPO / "extensions/hello/extension.json").
 CORE_SITE, CORE_SITE_STOCK = next((site, word) for site, word, stub, _ in HOOKS if stub == "hook_resource")
 # The About screen's Version row, rows 93 to 107 of the screen: the SHA-256 of the pixels, each recorded from a run
 # whose screenshot was checked by eye. Only the hashes are kept. Stock reads 3.1.1; the core reads RainbOS and its
-# version, "dev" when built without a release's version; hello replaces it with Hello. Each keeps the label
-# "Version" whole.
+# version, "dev" when built without a release's version, or "safe" after a safe boot; hello replaces it with Hello.
+# Each keeps the label "Version" whole.
 VERSION_ROWS = range(93, 108)
 VERSION_ROW_STOCK = "5ca47847bce6c1664b74c17de28c764641b074ab454157a742829f3b85112d75"
 VERSION_ROW_DEV = "54418eaf2226f2339ca220252f701a9869f356ae2232c52676a02d7b4e446191"
 VERSION_ROW_RELEASE = "da6982097535c4b33ca0f0d48d2f83c3567df97e76bb3cf17fbd78c2f9cd64eb"
+VERSION_ROW_SAFE = "1f5972e6f6186d90458672039eae7588052d78580b3e0748065c11a44b8cd453"
 VERSION_ROW_HELLO = "c8520aa6ce931963a98cf5874297457a06d55fe59df822f8bdacef8ca40c4ff8"
 # The release version the release run's core is built with.
 RELEASE_VERSION = "0.1"
@@ -312,7 +313,7 @@ class CoreInEmulator(unittest.TestCase):
         load = self.load("held")
         self.assertIn("safe boot: held, no extensions loaded", load)
         self.assertNotIn("load ", load)
-        self.assertEqual(version_row(self.about("held")), VERSION_ROW_DEV)
+        self.assertEqual(version_row(self.about("held")), VERSION_ROW_SAFE)
 
     def test_an_extension_whose_hook_site_holds_another_instruction_is_refused(self):
         self.assertRegex(self.load("bad"), rf"(?im)^refuse badsite\.rbx: differs: {self.hello_site} holds "
