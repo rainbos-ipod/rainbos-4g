@@ -36,6 +36,9 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
   --podcasts            add two podcast shows of eight episodes after the other tracks, in a podcast section,
                         with descriptions: long HTML, short, none, and five long plain ones; the
                         long HTML one has four chapters
+  --lyrics              add six songs, album Lyrics, after the others and first in Rainbow Test: five whose
+                        files hold lyrics, USLT in ID3v2.3 and v2.4 MP3s in each text encoding with and
+                        without unsynchronisation, and \u{a9}lyr in an AAC .m4a, and one MP3 with a tag and none
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
   --cluster-bytes <n>   FAT32 cluster size (default 4096)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
@@ -74,7 +77,7 @@ fn run() -> Result<(), String> {
         _ => {}
     }
     let mut opts = ImageOptions {
-        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false },
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false, lyrics: false },
         cluster_bytes: 4096,
         volume_mib: 0,
         files: Vec::new(),
@@ -102,6 +105,7 @@ fn run() -> Result<(), String> {
             "--late-album" => opts.library.late_album = true,
             "--long-names" => opts.library.long_names = true,
             "--podcasts" => opts.library.podcasts = true,
+            "--lyrics" => opts.library.lyrics = true,
             "--late-cover" | "--late-cover-m4a" => {
                 let file = val()?;
                 let picture = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
@@ -267,7 +271,7 @@ fn export(args: &[String]) -> Result<(), String> {
 }
 
 fn m4b(args: &[String]) -> Result<(), String> {
-    let mut book = mp4::Book { hours: 0, sample_rate: 44100, channels: 2, mdhd_v1: false };
+    let mut book = mp4::Book { hours: 0, seconds: 0, sample_rate: 44100, channels: 2, mdhd_v1: false };
     let mut out = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {

@@ -5,6 +5,7 @@
 //! every seventh album is a compilation under "Various Artists".
 
 use crate::cover;
+use crate::lyrics;
 use crate::mp3;
 use crate::mp4::{self, Book};
 use crate::wav;
@@ -63,6 +64,9 @@ const GENRES: [&str; 12] = [
 pub enum Media {
     Song,
     Book(Book),
+    /// A song of `--lyrics`, whose own file is [`Library::lyric_files`] at this index: an MP3, or an AAC `.m4a`
+    /// when `aac`.
+    Lyrics { file: usize, aac: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -147,6 +151,10 @@ pub struct Options {
     /// iTunes 4.9 writes it) grouping them by show, and each episode's description (kind 14). Every other track,
     /// name and file is as it is without it.
     pub podcasts: bool,
+    /// Add [`lyrics::set`]'s songs, album [`lyrics::ALBUM`], after every other track and first in the Rainbow Test
+    /// playlist, in their order, so a test reaches them first. Every other track, name and file is as it is
+    /// without it.
+    pub lyrics: bool,
 }
 
 /// A podcast show: its name and its episodes' track IDs, in order.
@@ -221,6 +229,8 @@ pub struct Library {
     pub tone_left_only: bool,
     /// With `covers`, one file per album with a cover: its tag, then `song_audio`.
     pub cover_files: Vec<Vec<u8>>,
+    /// With `lyrics`, each lyrics song's file.
+    pub lyric_files: Vec<Vec<u8>>,
     /// With `podcasts`, the shows in the podcast section, and each episode's description by track ID.
     pub shows: Vec<Show>,
     pub descriptions: Vec<(u32, String)>,
@@ -506,6 +516,44 @@ pub fn build(opts: &Options) -> Library {
         }
     }
 
+    let mut lyric_files = Vec::new();
+    let mut lyric_first = Vec::new();
+    if opts.lyrics {
+        let set = lyrics::set(opts.seconds.max(1));
+        let count = set.len() as u32;
+        for (i, song) in set.into_iter().enumerate() {
+            let index = tracks.len();
+            lyric_first.push(100 + index as u32);
+            let size = song.file.len() as u32;
+            lyric_files.push(song.file);
+            tracks.push(Track {
+                id: 100 + index as u32,
+                dbid: rng.next(),
+                title: song.title.to_string(),
+                artist: lyrics::ARTIST.to_string(),
+                album: lyrics::ALBUM.to_string(),
+                album_artist: None,
+                sort_artist: None,
+                sort_album_artist: None,
+                composer: None,
+                genre: GENRES[0].to_string(),
+                year: 2026,
+                track_number: i as u32 + 1,
+                track_count: count,
+                compilation: false,
+                length_ms: song.length_ms,
+                size,
+                bitrate_kbps: if song.aac { 8 } else { mp3::BITRATE_KBPS },
+                sample_rate: if song.aac { 22050 } else { mp3::SAMPLE_RATE },
+                folder: index % FOLDERS,
+                file_name: format!("T{index:06}.{}", if song.aac { "m4a" } else { "mp3" }),
+                media: Media::Lyrics { file: lyric_files.len() - 1, aac: song.aac },
+                wav: false,
+                cover: None,
+            });
+        }
+    }
+
     if opts.audiobooks {
         let set = mp4::standard_set();
         for (i, book) in set.iter().enumerate() {
@@ -555,7 +603,13 @@ pub fn build(opts: &Options) -> Library {
             name: "Rainbow Test".to_string(),
             dbid: rng.next(),
             master: false,
-            track_ids: late_first.iter().chain(songs.iter().take(25).rev()).chain(&late).copied().collect(),
+            track_ids: lyric_first
+                .iter()
+                .chain(&late_first)
+                .chain(songs.iter().take(25).rev())
+                .chain(&late)
+                .copied()
+                .collect(),
         });
     }
 
@@ -565,6 +619,7 @@ pub fn build(opts: &Options) -> Library {
         tone_hz: opts.tone_hz,
         tone_left_only: opts.tone_left_only,
         cover_files,
+        lyric_files,
         shows,
         descriptions,
         chapters,
@@ -577,8 +632,8 @@ impl Library {
             self.tracks.iter().filter_map(f).collect::<BTreeSet<_>>().len()
         };
         Counts {
-            songs: self.tracks.iter().filter(|t| t.media == Media::Song).count(),
-            audiobooks: self.tracks.iter().filter(|t| t.media != Media::Song).count(),
+            songs: self.tracks.iter().filter(|t| !matches!(t.media, Media::Book(_))).count(),
+            audiobooks: self.tracks.iter().filter(|t| matches!(t.media, Media::Book(_))).count(),
             artists: distinct(&|t| Some(&t.artist)),
             albums: distinct(&|t| Some(&t.album)),
             genres: distinct(&|t| Some(&t.genre)),
@@ -621,6 +676,9 @@ impl Library {
         }
         if !self.cover_files.is_empty() {
             s += &format!("albums with covers: {}\n", self.cover_files.len());
+        }
+        if !self.lyric_files.is_empty() {
+            s += &format!("songs with lyrics files: {}\n", self.lyric_files.len());
         }
         for t in &self.tracks {
             if let Media::Book(b) = &t.media {

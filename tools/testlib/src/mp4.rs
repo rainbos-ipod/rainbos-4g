@@ -10,6 +10,8 @@ use std::io::{self, Write};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Book {
     pub hours: u32,
+    /// Seconds more than `hours`, for a short file such as a song.
+    pub seconds: u32,
     pub sample_rate: u32,
     pub channels: u16,
     /// Write a version 1 `mdhd` even when the duration fits version 0.
@@ -23,11 +25,11 @@ pub fn standard_set() -> Vec<Book> {
     for hours in [4, 12, 14, 26, 28] {
         for sample_rate in [44100, 22050] {
             for channels in [1, 2] {
-                v.push(Book { hours, sample_rate, channels, mdhd_v1: false });
+                v.push(Book { hours, seconds: 0, sample_rate, channels, mdhd_v1: false });
             }
         }
     }
-    v.push(Book { hours: 4, sample_rate: 44100, channels: 2, mdhd_v1: true });
+    v.push(Book { hours: 4, seconds: 0, sample_rate: 44100, channels: 2, mdhd_v1: true });
     v
 }
 
@@ -36,7 +38,7 @@ const MATRIX: [u32; 9] = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000];
 
 impl Book {
     pub fn frames(&self) -> u64 {
-        let samples = self.hours as u64 * 3600 * self.sample_rate as u64;
+        let samples = (self.hours as u64 * 3600 + self.seconds as u64) * self.sample_rate as u64;
         samples.div_ceil(aac::SAMPLES_PER_FRAME)
     }
 
@@ -92,11 +94,16 @@ impl Book {
 
     /// `ftyp` and `moov`, with chunk offsets pointing into the `mdat` that follows them.
     fn head(&self) -> Vec<u8> {
-        let probe = self.head_with_base(0);
-        self.head_with_base(probe.len() as u64 + 8)
+        self.head_with_udta(&[])
     }
 
-    fn head_with_base(&self, data_start: u64) -> Vec<u8> {
+    /// The head with `udta`, a whole box, at the end of `moov`.
+    fn head_with_udta(&self, udta: &[u8]) -> Vec<u8> {
+        let probe = self.head_with_base(0, udta);
+        self.head_with_base(probe.len() as u64 + 8, udta)
+    }
+
+    fn head_with_base(&self, data_start: u64, udta: &[u8]) -> Vec<u8> {
         let mut ftyp = Vec::new();
         ftyp.extend_from_slice(b"M4B ");
         ftyp.extend_from_slice(&0u32.to_be_bytes());
@@ -104,7 +111,9 @@ impl Book {
             ftyp.extend_from_slice(brand);
         }
         let mut out = boxed(b"ftyp", &ftyp);
-        out.extend(boxed(b"moov", &self.moov(data_start)));
+        let mut moov = self.moov(data_start);
+        moov.extend_from_slice(udta);
+        out.extend(boxed(b"moov", &moov));
         out
     }
 
@@ -215,6 +224,19 @@ impl Book {
         self.head().len() as u64 + 8 + self.frames() * self.frame().len() as u64
     }
 
+    /// The whole file in memory with `udta`, a whole box such as [`crate::lyrics::udta`] makes, at the end of
+    /// `moov`, as iTunes keeps its tags. For short files: a song, not a book.
+    pub fn bytes_with_udta(&self, udta: &[u8]) -> Vec<u8> {
+        let frame = self.frame();
+        let mut out = self.head_with_udta(udta);
+        out.extend_from_slice(&((self.frames() * frame.len() as u64 + 8) as u32).to_be_bytes());
+        out.extend_from_slice(b"mdat");
+        for _ in 0..self.frames() {
+            out.extend_from_slice(&frame);
+        }
+        out
+    }
+
     pub fn write_to<W: Write>(&self, w: &mut W) -> io::Result<()> {
         let frame = self.frame();
         let data = self.frames() * frame.len() as u64;
@@ -294,7 +316,7 @@ mod tests {
         // 28 h at 44.1 kHz is 4.45e9 samples; 26 h is 4.13e9 and still fits.
         assert_eq!(v1, ["B28H44M.m4b", "B28H44S.m4b", "B04H44S1.m4b"]);
 
-        let book = Book { hours: 28, sample_rate: 44100, channels: 2, mdhd_v1: false };
+        let book = Book { hours: 28, seconds: 0, sample_rate: 44100, channels: 2, mdhd_v1: false };
         let head = book.head();
         let at = find(&head, b"mdhd");
         assert_eq!(head[at + 8], 1);
@@ -304,7 +326,7 @@ mod tests {
 
     #[test]
     fn chunk_offsets_point_at_frames_in_the_written_file() {
-        let book = Book { hours: 4, sample_rate: 22050, channels: 1, mdhd_v1: false };
+        let book = Book { hours: 4, seconds: 0, sample_rate: 22050, channels: 1, mdhd_v1: false };
         let mut file = Vec::new();
         book.write_to(&mut file).unwrap();
         assert_eq!(file.len() as u64, book.len());

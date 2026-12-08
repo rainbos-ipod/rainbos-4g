@@ -109,6 +109,16 @@ Everything else is as it is without the option. 3.1.1's reading of these is in
 [podcasts on 3.1.1](../../../rainbow-ipod-installer/docs/research/podcasts-on-3-1-1.md), and
 `tools/test_testlib_podcasts.py` checks those screens on stock 3.1.1.
 
+`--lyrics` adds six songs, album "Lyrics" by "Rainbow Test Lyrics", after every other track and first in Rainbow Test,
+each with a file of its own holding lyrics as taggers write them: "Short Lyrics", ID3v2.3 `USLT` in Latin-1 with
+accents and CR LF line ends; "Long Lyrics", ID3v2.4 `USLT` in UTF-8, 300 numbered lines (about 10 KB) after a cover in
+`APIC`; "UTF-16 Lyrics", ID3v2.3 with the whole tag unsynchronised and an extended header, `USLT` in UTF-16 with a byte
+order mark and a descriptor, CR line ends; "UTF-16BE Lyrics", ID3v2.4 with the `USLT` frame alone unsynchronised and
+a data length indicator; "AAC Lyrics", a silent AAC `.m4a` with `©lyr` under `moov/udta/meta/ilst` in UTF-8, as iTunes
+writes it; and "No Lyrics", an ID3v2.3 MP3 with a title and a cover and no `USLT`. Each is as long as `--seconds`
+says. Everything else is as it is without the option. `src/lyrics.rs` builds them; the Lyrics extension's test uses
+them.
+
 `--itunesdb <file>` puts the file on the volume as `iPod_Control/iTunes/iTunesDB` in place of the generated one,
 such as a copy of a player's database, kept outside the repository; the songs' files are still the generated ones.
 
