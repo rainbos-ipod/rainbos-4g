@@ -25,7 +25,7 @@ Firmware-4.3.1.1, which is not in this repository, and built copies of rainbow-e
 paths.py finds them, through these variables:
 
     RAINBOW_STOCK      Firmware-4.3.1.1 (default ~/ipod-research/4g-mono/stock/Firmware-4.3.1.1)
-    RAINBOW_EMU        rainbow-emu (default ~/code/rainbow-emu/target/release/rainbow-emu)
+    RAINBOW_EMU        rainbow-emu (default ../rainbow-emu/target/release/rainbow-emu beside this repository)
     RAINBOW_INSTALLER  rainbow-installer (default ~/code/rainbow-ipod-installer/src-tauri/target/release/...)
 
 Everything it writes goes under build/e2e.

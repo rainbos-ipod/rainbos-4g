@@ -154,7 +154,9 @@ The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after 
 `chosen` lines and that the next boot keeps both files whole, checks the About screen's Version row in each run against hashes recorded from runs checked by eye: stock's
 `3.1.1`, the core's `RainbOS dev` and `RainbOS 0.1`, the same with Menu and Play held, and `Hello`
 with hello loaded, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
-and testlib; `paths.py` finds them and names the variables that override each path. A run takes about 10 s.
+and testlib; `paths.py` finds them and names the variables that override each path, as
+[Running the tests](../README.md#running-the-tests) lists. rainbow-emu is a separate repository, found through
+`RAINBOW_EMU` or in a checkout beside this one. A run takes about 10 s.
 
 `test_report.py` boots the core on battery on eight 2-second WAV tones, plays them from Songs and presses Play at the
 press that brings the 20 s tick, then again a second later. It checks that every track plays, that the pause and
