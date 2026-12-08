@@ -75,6 +75,8 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   `chapters` adds Chapters to a hold of Select on an episode, book or song with chapters, which lists them by time
   and name and plays from the one chosen, and shows the playing chapter in Now Playing's counter, "Ch 3 of 12",
   with its own end-to-end test.
+  `lyrics` gives a song whose file holds lyrics one more step on Now Playing: the Select after the rating shows them
+  on Apple's show notes screen, as a podcast's second Select shows its description, with its own end-to-end test.
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.

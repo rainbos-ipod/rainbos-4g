@@ -8,6 +8,7 @@ pub mod fat32;
 pub mod itunesdb;
 pub mod jpeg;
 pub mod library;
+pub mod lyrics;
 pub mod mp3;
 pub mod mp4;
 pub mod png_cover;
@@ -104,7 +105,7 @@ mod tests {
     #[test]
     fn the_same_options_build_the_same_volume() {
         let opts = ImageOptions {
-            library: library::Options { tracks: 200, seed: 3, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false },
+            library: library::Options { tracks: 200, seed: 3, audio: true, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false, lyrics: false },
             cluster_bytes: 4096,
             volume_mib: 0,
             files: Vec::new(),
@@ -116,7 +117,7 @@ mod tests {
     #[test]
     fn an_added_file_reads_back_out_of_the_disk_by_its_volume_path() {
         let opts = ImageOptions {
-            library: library::Options { tracks: 5, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false },
+            library: library::Options { tracks: 5, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false, lyrics: false },
             cluster_bytes: 4096,
             volume_mib: 0,
             files: vec![("RainbOS/hello.txt".into(), b"hello, player\n".to_vec())],
@@ -206,6 +207,40 @@ mod tests {
             }
         }
         assert_eq!(build(&opts).volume, built.volume);
+    }
+
+    #[test]
+    fn lyrics_songs_open_rainbow_test_and_carry_uslt_or_lyr_in_their_own_files() {
+        let opts = ImageOptions {
+            library: library::Options { tracks: 30, seed: 1, audio: true, seconds: 2, lyrics: true, ..Default::default() },
+            cluster_bytes: 4096,
+            volume_mib: 0,
+            files: Vec::new(),
+            database: None,
+        };
+        let built = build(&opts);
+        let disk = disk::image(&built.volume);
+        let lib = &built.library;
+        let rainbow = lib.playlists.iter().find(|p| p.name == "Rainbow Test").unwrap();
+        let first: Vec<&library::Track> =
+            rainbow.track_ids[..6].iter().map(|id| lib.tracks.iter().find(|t| t.id == *id).unwrap()).collect();
+        let titles: Vec<&str> = first.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["Short Lyrics", "Long Lyrics", "UTF-16 Lyrics", "UTF-16BE Lyrics", "AAC Lyrics", "No Lyrics"]);
+        for t in &first {
+            let file = read_file(&disk, &t.volume_path()).unwrap();
+            assert_eq!(file.len(), t.size as usize);
+            let has = |k: &[u8]| file.windows(k.len()).any(|w| w == k);
+            match t.title.as_str() {
+                "AAC Lyrics" => assert!(t.file_name.ends_with(".m4a") && has(b"\xa9lyr")),
+                "No Lyrics" => assert!(&file[..3] == b"ID3" && !has(b"USLT")),
+                _ => assert!(t.file_name.ends_with(".mp3") && &file[..3] == b"ID3" && has(b"USLT")),
+            }
+        }
+        // Without lyrics every other track is as it was.
+        let library = library::Options { tracks: 30, seed: 1, audio: true, seconds: 2, ..Default::default() };
+        let plain = build(&ImageOptions { library, ..opts });
+        assert_eq!(&plain.library.tracks.iter().map(|t| &t.title).collect::<Vec<_>>()[..],
+            &lib.tracks[..plain.library.tracks.len()].iter().map(|t| &t.title).collect::<Vec<_>>()[..]);
     }
 
     #[test]

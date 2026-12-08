@@ -272,3 +272,15 @@ apple_audio_chapters = 0xa80ac;  /* (audio, &count) -> 0 and the playing track's
                                     has none */
 apple_audio_chapter  = 0xa81a8;  /* (audio, &index, &start) -> 0, the playing chapter from 0 and its start in ms, or
                                     an error */
+/* Lyrics, ticket 0142. A podcast's show notes, view 0x3309 on screen 0x854, take their title, release date, length
+   and description from the provider 0x750fc, 'Str ' 0x5001 to 0x5004, whose + 0x14 is the browse object. Each getter
+   answers only while a podcast plays, browse object + 0x1999, and ends by passing a string object, a word holding a
+   UTF-8 pointer, to 0xc3504, which gives the text. */
+site_notes_title     = 0x72400;  /* 0x5001's getter: r4 the title's string object, provider + 0x44, r5 the provider;
+                                    mov r0, r4 */
+site_notes_length    = 0x722b0;  /* 0x5002's getter: r5 the length's string object, provider + 0x48, r4 the provider;
+                                    mov r0, r5 */
+site_notes_text      = 0x72358;  /* 0x5004's getter: r7 the description's string object, provider + 0x4c, r4 the
+                                    provider; mov r0, r7 */
+site_music_tick      = 0xd1c58;  /* 0xd1c3c, the browse object's music tick while something plays, about twice a
+                                    second on any screen: r4 the browse object; ldrb r0, [r5, #0x91c] */
