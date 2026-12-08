@@ -2,9 +2,11 @@
 """Builds a RainbOS 4G release folder, the folder the installer reads.
 
     python3 tools/release.py --stock Firmware-4.3.1.1 [--version 0.1] [--out build/release] [--record FILE]
+                             [--extensions DIR]
 
-It builds the core and every extension in extensions/, checks that each extension.json carries what the
-installer's screen needs, and writes:
+It builds the core and every extension: hello, in extensions/, and every extension in the extensions repository,
+which --extensions names, or else RAINBOS_EXTENSIONS, or else rainbos-extensions beside this repository. It checks
+that each extension.json carries what the installer's screen needs, and writes:
 
     release.json                 format, version, and the core's card: its name and one line for the person
     rainbos-core.json            the core's patch, from core/build.py, with the release's version built in for
@@ -45,6 +47,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "core"))
 from build_ext import parse_version  # noqa: E402
+from paths import EXTENSIONS, extension_folders  # noqa: E402
 
 RECORD = REPO / "tools" / "release-record.json"
 FORMAT = 1
@@ -100,9 +103,12 @@ def main():
     ap.add_argument("--version", default="0.1", help="the release's version, as the installer shows it")
     ap.add_argument("--out", type=Path, default=REPO / "build" / "release")
     ap.add_argument("--record", type=Path, default=RECORD, help="the last release's versions and hashes")
+    ap.add_argument("--extensions", type=Path, default=EXTENSIONS, help="the extensions repository")
     a = ap.parse_args()
 
-    folders = sorted(p.parent for p in (REPO / "extensions").glob("*/extension.json"))
+    if not a.extensions.is_dir():
+        sys.exit(f"{a.extensions} is not the extensions repository; name it with --extensions or RAINBOS_EXTENSIONS")
+    folders = extension_folders(a.extensions)
     manifests = {}
     for folder in folders:
         manifest = json.loads((folder / "extension.json").read_text())

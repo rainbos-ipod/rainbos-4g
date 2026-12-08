@@ -8,10 +8,10 @@ USB mass-storage device, and shows "Do not disconnect." until the cable comes ou
 script command plugs a computer in, which resets the bus and enumerates the player as macOS does, and `usb unplug`
 takes it out again; run.log gives each step the computer took.
 
-Builds the core and every extension in extensions/, a firmware area with the core, and a 100-track testlib disk
-with album covers, covers.bin written by the installer and every extension in RainbOS/ext, as on the development
-player. Then boots four runs at once, three of them going past the Language menu to the main menu, plugging USB in
-for 5 s, unplugging it and waiting 5 s more:
+Builds the core and every extension, hello and the extensions repository's, a firmware area with the core, and a
+100-track testlib disk with album covers, covers.bin written by the installer and every extension in RainbOS/ext,
+as on the development player. Then boots four runs at once, three of them going past the Language menu to the main
+menu, plugging USB in for 5 s, unplugging it and waiting 5 s more:
 
 - stock: Apple's firmware.
 - core: the core with no extensions, as a safe boot loads it.
@@ -49,11 +49,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import HOOKS  # noqa: E402
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB, extension_folders  # noqa: E402
 from test_e2e import AREA_BYTES, FIRST_HOOK_ADDRESS_AT, HEADER, ID_AT, png_pixels, run, screen_rows  # noqa: E402
 
 WORK = REPO / "build/usb"
-EXTENSIONS = sorted(p.parent for p in (REPO / "extensions").glob("*/extension.json"))
+FOLDERS = extension_folders()
 HOLDS = [REPO / "research/0125-unmount-notice" / n for n in ("hold-a", "hold-b")]
 # The site where disk mode is about to unmount the data volume, which the core holds (ticket 0125).
 UNMOUNT_SITE, UNMOUNT_STOCK = next((site, word) for site, word, stub, _ in HOOKS if stub == "hook_unmount")
@@ -109,12 +109,12 @@ class UsbInEmulator(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB, EXTENSIONS):
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, HERE / "build.py", "--stock", STOCK, "--out", WORK / "core")
-        for ext in (*EXTENSIONS, *HOLDS):
+        for ext in (*FOLDERS, *HOLDS):
             run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, ext)
         # Hello with its hook moved to the core's unmount site, under another name.
         taker = bytearray((WORK / "hello.rbx").read_bytes())
@@ -140,7 +140,7 @@ class UsbInEmulator(unittest.TestCase):
         run(TESTLIB, "export", WORK / "library.img", volume)
         run(INSTALLER, "covers", "--volume", volume)
         art = ("--add", f"RainbOS/art/covers.bin={volume / 'RainbOS/art/covers.bin'}")
-        ext = tuple(a for e in EXTENSIONS for a in ("--add", f"RainbOS/ext/{e.name}.rbx={WORK / e.name}.rbx"))
+        ext = tuple(a for e in FOLDERS for a in ("--add", f"RainbOS/ext/{e.name}.rbx={WORK / e.name}.rbx"))
         run(TESTLIB, *library_args, *art, "--out", WORK / "disk-plain.img")
         run(TESTLIB, *library_args, *art, *ext, "--out", WORK / "disk-all.img")
         holds = tuple(a for e in HOLDS for a in ("--add", f"RainbOS/ext/{e.name}.rbx={WORK / e.name}.rbx"))
@@ -198,7 +198,7 @@ class UsbInEmulator(unittest.TestCase):
         return RESET in log and log.rindex(RESET) > log.rindex("usb: unplugged")
 
     def test_every_extension_loads(self):
-        for ext in EXTENSIONS:
+        for ext in FOLDERS:
             with self.subTest(ext.name):
                 self.assertRegex(self.loads["all"], rf"(?i)load {ext.name}\.rbx version [\d.]+: API")
         self.assertNotIn(".RBX", self.loads["core"])

@@ -11,8 +11,11 @@ volume. The work is tracked on
 
 ## What lives where
 
-- This repository: the RainbOS core, the project's extensions, the extension SDK (headers, the versioned API
-  and the 3.1.1 symbol file), and the build and check tooling.
+- This repository: the RainbOS core, the hello extension, the extension SDK (headers, the versioned API and the
+  3.1.1 symbol file), and the build and check tooling.
+- [rainbos-extensions](../rainbos-extensions): the project's extensions, each with its source, `extension.json`,
+  README and test. They build with this repository's `core/build_ext.py` and `sdk/`, which it finds through
+  `RAINBOS_FIRMWARE`, by default `rainbos-4g` beside it. See [Two repositories](#two-repositories).
 - [rainbow-ipod-installer](../rainbow-ipod-installer): the installer application, the decision map and tickets,
   the glossary, the installer architecture, and the measurements taken from the device.
 - [rainbow-emu](../rainbow-emu): the iPod 4G emulator the tests boot the firmware in. It is a separate repository,
@@ -55,37 +58,17 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   loader, extension strings, menu items, Settings items, lists and Options on a hold of Select, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
 - [`sdk/`](sdk/): the extension interface: `rainbos.h`, the API, and `apple.ld`, the symbol file of Apple's
   functions and the named hook sites.
-- [`extensions/`](extensions/): the project's extensions. `hello` shows "Hello" as the version on the About
-  screen and ends Music with a Hello item. `album-artists` adds Album Artists to the Music menu, which lists the library by the album artist tag,
-  with its own end-to-end test. `hold-menu` makes holding Menu return to the main menu, with its own end-to-end test.
-  `album-art` shows the playing album's art on Now Playing from a file the installer converts, and makes the art
-  for albums synced since on the player with Update Album Art in Settings, with its own end-to-end test.
-  `crossfeed` mixes some of each channel into the other for headphones, switched in Settings, with its own
-  end-to-end test.
-  `mono-audio` plays both channels mixed together in each ear, switched in Settings, with its own end-to-end test.
-  `album-mix` adds Album Mix to Settings, which with Shuffle set to Albums plays each album together with its songs
-  shuffled, with its own end-to-end test.
-  `custom-eq` adds a Custom preset to Settings > EQ, whose five bands a person sets on a Custom EQ list in Settings,
-  with its own end-to-end test.
-  `gapless` plays an album from one track into the next with no silence and no fade, switched in Settings, with its
-  own end-to-end test.
-  `up-next` adds Play Next and Play Last to a hold of Select on a song, album or artist, and an Up Next list to Music, with
-  its own end-to-end test.
-  `long-names` scrolls the highlighted row of a music list when its name is too wide, with its own end-to-end test.
-  `quick-scroll` shows a large letter when the wheel spins fast in Songs, Artists, Albums, Genres and Composers, and
-  each step of the wheel then jumps a letter, with its own end-to-end test.
-  `chapters` adds Chapters to a hold of Select on an episode, book or song with chapters, which lists them by time
-  and name and plays from the one chosen, and shows the playing chapter in Now Playing's counter, "Ch 3 of 12",
-  with its own end-to-end test.
-  `lyrics` gives a song whose file holds lyrics one more step on Now Playing: the Select after the rating shows them
-  on Apple's show notes screen, as a podcast's second Select shows its description, with its own end-to-end test.
+- [`extensions/hello`](extensions/hello/): shows "Hello" as the version on the About screen and ends Music with a
+  Hello item. It stays here, beside the core, because the core's tests build it, and it is the smallest worked
+  example. The project's other extensions are in [rainbos-extensions](../rainbos-extensions).
 - [`research/`](research/): stubs and runs behind the research notes, not part of the build.
 - [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
   long silent audiobooks, for the emulator and the player. Everything in an image is generated.
 - [`tools/regress.py`](tools/regress.py): the full regression. It runs every suite in `core/`, `extensions/` and `tools/`,
-  six at a time, with each suite's output in `build/regress/`; `-j` sets how many at once.
-- [`tools/release.py`](tools/release.py): builds the core and every extension into `build/release/`, the folder
-  the installer reads: `release.json`, the core's patch with the release's version built in for the About screen
+  six at a time, with each suite's output in `build/regress/`; `-j` sets how many at once. The extensions
+  repository's `regress.py` runs its suites through it.
+- [`tools/release.py`](tools/release.py): builds the core, hello and every extension in the extensions repository
+  into `build/release/`, the folder the installer reads: `release.json`, the core's patch with the release's version built in for the About screen
   (a build of the core alone reads "RainbOS dev"), and each extension's `.rbx` beside its `extension.json`.
   Each `extension.json` carries its `version` and what the installer's screen shows: `display_name`,
   `description`, `where`, and optionally `menu_item`, `developer` (hello) and `conflicts`; the tool's docstring
@@ -114,6 +97,20 @@ emulator:
 ```sh
 RAINBOW_EMU=~/ipod-research/bin/rainbow-emu-0106 python3 core/test_e2e.py
 ```
+
+## Two repositories
+
+The extensions moved to their own repository in ticket 0143, as RepriseOS keeps its extensions apart; their history
+came with them. Each repository finds the other through a variable, or else a checkout beside it:
+
+| From | Finds | Variable | Default |
+|---|---|---|---|
+| rainbos-extensions | this repository, for `core/build_ext.py`, `sdk/`, testlib and the core's test helpers | `RAINBOS_FIRMWARE` | `../rainbos-4g` |
+| this repository | the extensions, for `tools/release.py` and the core tests that boot them | `RAINBOS_EXTENSIONS` | `../rainbos-extensions` |
+
+`core/paths.py` holds this side's default, and `tools/release.py --extensions DIR` overrides it. The core's tests that
+boot the project's extensions with the core (`test_e2e.py`, `test_eq_speed.py`, `test_ext_memory.py`,
+`test_list_keys.py`, `test_now_playing_list.py` and `test_usb.py`) skip when the extensions repository is missing.
 
 ## Extension versions
 

@@ -29,9 +29,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 CORE = REPO / "core"
-CHAPTERS = REPO / "extensions/chapters"
-sys.path[:0] = [str(CORE), str(CHAPTERS)]
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(CORE))
+from paths import EMU, EXTENSIONS, INSTALLER, STOCK, TESTLIB  # noqa: E402
+CHAPTERS = EXTENSIONS / "chapters"
+sys.path.insert(0, str(CHAPTERS))
 from test_e2e import AREA_BYTES, run  # noqa: E402
 from test_audiobooks import now_playing_times  # noqa: E402
 import chapter_disk  # noqa: E402
@@ -58,7 +59,7 @@ def build_firmware():
     WORK.mkdir(parents=True, exist_ok=True)
     run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
     for ext in PLAYER:
-        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "extensions" / ext)
+        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", WORK, EXTENSIONS / ext)
     stock_area = WORK / "stock-area.bin"
     stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
     base = WORK / "base.bin"

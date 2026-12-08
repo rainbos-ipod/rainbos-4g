@@ -23,7 +23,7 @@ import subprocess
 import sys
 import unittest
 
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB
+from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB
 from build_ext import api_version
 from test_e2e import AREA_BYTES, HERE, run, samples
 
@@ -56,14 +56,14 @@ def ext_lines(report):
 class ExtensionMemoryInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB, EXTENSIONS):
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, HERE / "build.py", "--stock", STOCK, "--out", WORK / "core")
         cls.containers = {}
         for name in MVP:
-            run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "extensions" / name)
+            run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, EXTENSIONS / name)
             cls.containers[name] = (WORK / f"{name}.rbx").read_bytes()
         stock_area = WORK / "stock-area.bin"
         stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
@@ -107,7 +107,7 @@ class ExtensionMemoryInEmulator(unittest.TestCase):
         self.assertNotIn("refuse ", load)
         major, minor = api_version()
         for name in MVP:
-            version = json.loads((REPO / "extensions" / name / "extension.json").read_text())["version"]
+            version = json.loads((EXTENSIONS / name / "extension.json").read_text())["version"]
             self.assertRegex(load, rf"(?im)^load {name}\.rbx version {re.escape(version)}: API {major}\.{minor}, ")
 
     def test_the_report_is_format_3_and_gives_the_core_s_image_and_bss(self):

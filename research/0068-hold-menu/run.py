@@ -25,7 +25,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent / "core"))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
 
 OUT = REPO / "build/research-0068"
@@ -47,7 +47,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     run(sys.executable, REPO / "core/build.py", "--stock", STOCK, "--out", OUT / "core")
     run(sys.executable, REPO / "core/build_ext.py", "--stock", STOCK, "--out", OUT, HERE)
-    run(sys.executable, REPO / "core/build_ext.py", "--stock", STOCK, "--out", OUT, REPO / "extensions/album-artists")
+    run(sys.executable, REPO / "core/build_ext.py", "--stock", STOCK, "--out", OUT, EXTENSIONS / "album-artists")
     stock_area = OUT / "stock-area.bin"
     stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
     base = OUT / "base.bin"

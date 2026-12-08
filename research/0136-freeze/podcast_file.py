@@ -11,7 +11,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent.parent / "extensions/chapters"), str(HERE.parent / "0057-flash-cache")]
+sys.path.insert(0, str(HERE.parent.parent / "core"))
+from paths import EXTENSIONS  # noqa: E402
+sys.path[:0] = [str(EXTENSIONS / "chapters"), str(HERE.parent / "0057-flash-cache")]
 import chapter_disk  # noqa: E402
 import song_image  # noqa: E402
 
