@@ -124,8 +124,8 @@ core is about 20 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the in
 
 **The version on About.** The core hooks `0x766c4`, where the About screen has formatted Apple's version as a C
 string, and makes the Version row read `RainbOS <version>` in its place (ticket 0115). The
-version is built into the core: `tools/release.py` passes its own with `--version`, so a release reads
-`RainbOS 0.1`, and a build without it reads `RainbOS dev`. Safe boot shows the same row, since it is the core's.
+version is built into the core: `tools/release.py` passes "X.Y" from its `vX.Y.Z` tag with `--version`, so release
+v0.2.0 reads `RainbOS 0.2`, and a build without it reads `RainbOS dev`. Safe boot shows the same row, since it is the core's.
 Apple's version is left out so that the label "Version" stays whole: with it, the text was too wide and Apple cut
 the label to "...". For the same reason `--version` takes up to 4 characters: in the emulator "RainbOS 0.10" and "RainbOS 1.0.1" leave
 the label whole, and "RainbOS 10.10" cuts it to "Vers...". A different version is a different core, so the installer rewrites the firmware for it.

@@ -67,9 +67,12 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
 - [`tools/regress.py`](tools/regress.py): the full regression. It runs every suite in `core/`, `extensions/` and `tools/`,
   six at a time, with each suite's output in `build/regress/`; `-j` sets how many at once. The extensions
   repository's `regress.py` runs its suites through it.
-- [`tools/release.py`](tools/release.py): builds the core, hello and every extension in the extensions repository
-  into `build/release/`, the folder the installer reads: `release.json`, the core's patch with the release's version built in for the About screen
-  (a build of the core alone reads "RainbOS dev"), and each extension's `.rbx` beside its `extension.json`.
+- [`tools/release.py`](tools/release.py): builds a release from a `vX.Y.Z` tag: the core, hello and every extension in
+  the extensions repository into `build/release/`, the folder the installer reads: `release.json`, the core's patch
+  with "X.Y" built in for the About screen (a build of the core alone reads "RainbOS dev"), the firmware release's
+  manifest `rainbos-4g-manifest.json`, and each extension's `.rbx` beside its `extension.json`. `--core-only` leaves
+  the extensions out, and `--assets DIR` writes the files a GitHub Release carries; see
+  [Firmware releases](#firmware-releases).
   Each `extension.json` carries its `version` and what the installer's screen shows: `display_name`,
   `description`, `where`, and optionally `menu_item`, `developer` (hello) and `conflicts`; the tool's docstring
   describes them. See [Extension versions](#extension-versions).
@@ -125,9 +128,18 @@ commit: the minor for a fix (`1.0` to `1.1`), the major for a change a person wo
 numbers, so `1.10` is newer than `1.9`.
 
 **The record.** `tools/release.py` keeps the last release's version and the SHA-256 of each `.rbx` in
-[`tools/release-record.json`](tools/release-record.json), and rewrites it after each release it makes. Commit it
+[`tools/release-record.json`](tools/release-record.json), and rewrites it after each release it makes, except a `--core-only` one. Commit it
 with the release's version bumps. The tool refuses a release where an extension's `.rbx` differs from the record's
 and its version doesn't, or where a version went down, naming each, and then writes nothing. The builds are
 reproducible, so an unchanged extension builds the same bytes; a new compiler changes every `.rbx`, and so does a
 new API minor in `sdk/rainbos.h`, which every header carries; then, after checking nothing else changed, delete the
 record and run the tool again. API 1.6 (ticket 0107), 1.7 (ticket 0125) and 1.8 (ticket 0134) did so: only each header's minor changed. `--record` points it elsewhere.
+
+## Firmware releases
+
+A tag `vX.Y.Z` pushed to GitHub runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which fetches
+Apple's firmware from a private location named by a repository secret, builds the core with `tools/release.py
+--core-only`, and attaches the manifest and the core's patch to a draft GitHub Release. About shows "RainbOS X.Y".
+The release names the oldest app that can install it; the app releases separately, and takes the extensions from
+the extensions catalog, so a firmware release bundles none. [docs/release-manifest.md](docs/release-manifest.md)
+documents the manifest for the app and how to run each of the workflow's steps on a Mac.

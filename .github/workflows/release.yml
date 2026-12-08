@@ -1,0 +1,55 @@
+# Builds a firmware release from a vX.Y.Z tag and attaches its files to a draft GitHub Release.
+# Apple's firmware comes from the RAINBOS_STOCK_URL secret (and RAINBOS_STOCK_TOKEN when the location needs one),
+# never from this repository. Each step after the tools is one command that also runs on a developer's Mac; see
+# docs/release-manifest.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the linker and binutils
+        run: brew install lld arm-none-eabi-binutils
+      - name: Test the release tooling
+        run: python3 tools/test_release.py
+      - name: Fetch Apple's firmware from the private location
+        env:
+          RAINBOS_STOCK_URL: ${{ secrets.RAINBOS_STOCK_URL }}
+          RAINBOS_STOCK_TOKEN: ${{ secrets.RAINBOS_STOCK_TOKEN }}
+        run: python3 tools/fetch_stock.py --out build/stock/Firmware-4.3.1.1
+      - name: Build the release
+        run: >-
+          python3 tools/release.py --tag "$TAG" --stock build/stock/Firmware-4.3.1.1 --core-only
+          --assets build/release-assets
+      - name: Forget Apple's firmware
+        run: rm -rf build/stock
+      - name: Check the release's files against the manifest
+        run: python3 tools/release.py --check-assets build/release-assets
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$TAG" build/release-assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft
+          --title "RainbOS $TAG" --generate-notes
