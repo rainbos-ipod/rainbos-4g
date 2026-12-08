@@ -126,7 +126,8 @@ pub fn id3(tag: Tag, frames: &[Frame]) -> Vec<u8> {
             (f.body.clone(), [0, 0])
         };
         body.extend_from_slice(&f.id);
-        body.extend_from_slice(&if tag.version == 4 { syncsafe(data.len()) } else { (data.len() as u32).to_be_bytes() });
+        let size = if tag.version == 4 { syncsafe(data.len()) } else { (data.len() as u32).to_be_bytes() };
+        body.extend_from_slice(&size);
         body.extend_from_slice(&flags);
         body.extend(data);
     }
@@ -209,7 +210,10 @@ pub fn set(seconds: u32) -> Vec<Song> {
             "Short Lyrics",
             id3(v23, &[
                 Frame::new(b"TIT2", tit2("Short Lyrics")),
-                Frame::new(b"USLT", uslt(Encoding::Latin1, "", "Caf\u{e9} au lait\r\nSe\u{f1}or \u{fc}ber alles\r\nThird line\r\n")),
+                Frame::new(
+                    b"USLT",
+                    uslt(Encoding::Latin1, "", "Caf\u{e9} au lait\r\nSe\u{f1}or \u{fc}ber alles\r\nThird line\r\n"),
+                ),
             ]),
         ),
         mp3(
@@ -260,7 +264,8 @@ mod tests {
     #[test]
     fn a_v2_4_frame_unsynchronised_alone_carries_its_flags_and_length() {
         let body = uslt(Encoding::Utf16Be, "", "\u{ff}a");
-        let tag = id3(Tag { version: 4, ..Tag::default() }, &[Frame { id: *b"USLT", body: body.clone(), unsync: true }]);
+        let frame = Frame { id: *b"USLT", body: body.clone(), unsync: true };
+        let tag = id3(Tag { version: 4, ..Tag::default() }, &[frame]);
         assert_eq!(tag[5], 0, "the tag itself is not unsynchronised");
         assert_eq!(&tag[10..14], b"USLT");
         assert_eq!(&tag[18..20], [0, 0x03]);
