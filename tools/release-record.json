@@ -39,6 +39,10 @@
     "sha256": "15ef28bf4606e69e0425e969c71b1eea6678b76377ee2a0af57adb073d5a4cf8",
     "version": "1.0"
   },
+  "lyrics": {
+    "sha256": "a39de8ac167564345305f194d9b3b32b237f2191ea0dccb67a20d72ff02f8b00",
+    "version": "1.0"
+  },
   "mono-audio": {
     "sha256": "64e1e0cbc63193e5ba7a3bd030b00bdad534ea4e4b0d156dd89cbfe211621d58",
     "version": "1.0"
