@@ -18,6 +18,8 @@ volume. The work is tracked on
   `RAINBOS_FIRMWARE`, by default `rainbos-4g` beside it. See [Two repositories](#two-repositories).
 - [rainbow-ipod-installer](../rainbow-ipod-installer): the installer application, the decision map and tickets,
   the glossary, the installer architecture, and the measurements taken from the device.
+- [rainbow-emu](../rainbow-emu): the iPod 4G emulator the tests boot the firmware in. It is a separate repository,
+  development tooling for this one, not part of the firmware; see [Running the tests](#running-the-tests).
 - `~/ipod-research/4g-mono/`: dumps of the attached player and stock Apple images downloaded for comparison.
   Outside both repositories, deliberately.
 
@@ -73,6 +75,28 @@ measured in the emulator and on the player by [0033](../rainbow-ipod-installer/i
   describes them. See [Extension versions](#extension-versions).
 - [`tools/armv4t-spike/`](tools/armv4t-spike/) — an unproven ARMv4T compile-and-link spike. Read its README
   before trusting it. It shows how to assemble and link at an absolute address; it does not show code that runs.
+
+## Running the tests
+
+The end-to-end tests boot the firmware in [rainbow-emu](../rainbow-emu), which is its own repository: clone it
+and build it with `cargo build --release`. Some research stubs also use its examples, built with
+`cargo build --release --examples`. The tests also need Apple's `Firmware-4.3.1.1`, which is never in this
+repository, a build of the installer's `rainbow-installer` command line, and testlib, built with
+`cargo build --release` in `tools/testlib`. [`core/paths.py`](core/paths.py) finds each one, and a variable
+overrides each default:
+
+| Variable | Default |
+|---|---|
+| `RAINBOW_EMU` | `rainbow-emu/target/release/rainbow-emu` in a checkout beside this repository |
+| `RAINBOW_STOCK` | `~/ipod-research/4g-mono/stock/Firmware-4.3.1.1` |
+| `RAINBOW_INSTALLER` | `~/code/rainbow-ipod-installer/src-tauri/target/release/rainbow-installer` |
+
+Point `RAINBOW_EMU` at a copy of the binary that no rebuild changes, so a run is not affected by work on the
+emulator:
+
+```sh
+RAINBOW_EMU=~/ipod-research/bin/rainbow-emu-0106 python3 core/test_e2e.py
+```
 
 ## Two repositories
 
