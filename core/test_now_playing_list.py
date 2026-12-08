@@ -39,7 +39,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
 
 WORK = REPO / "build/now-playing-list"
@@ -146,12 +146,12 @@ def heap(log):
 class NowPlayingListInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB, EXTENSIONS):
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, HERE / "build.py", "--stock", STOCK, "--out", WORK / "core")
-        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "extensions/up-next")
+        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, EXTENSIONS / "up-next")
         patch = json.loads((WORK / "core/rainbos-core.json").read_text())
         found = {w["offset"] for w in patch["writes"]} & FIX_OFFSETS
         assert found == FIX_OFFSETS, found

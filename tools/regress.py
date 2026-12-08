@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run every test suite in core/, extensions/ and tools/ several at a time.
 
+The extensions repository's regress.py runs its own suites through this one, with its own root and logs.
+
 Each suite runs as its own process, with its output in build/regress/<suite>.log, and passes or fails by its exit
 code. The slowest suites from the last run start first. Prints one line a suite and the end of each failing log, and
 exits 1 if any suite failed.
@@ -19,13 +21,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+PATTERNS = ("core/test_*.py", "extensions/*/test_*.py", "tools/test_*.py")
 LOGS = REPO / "build/regress"
-TIMES = LOGS / "times.json"
 
 
 def suites(filters):
-    found = sorted(REPO.glob("core/test_*.py")) + sorted(REPO.glob("extensions/*/test_*.py")) + sorted(
-        REPO.glob("tools/test_*.py"))
+    found = [p for pattern in PATTERNS for p in sorted(REPO.glob(pattern))]
     names = [str(p.relative_to(REPO)) for p in found]
     return [n for n in names if not filters or any(f in n for f in filters)]
 
@@ -48,15 +49,20 @@ def summary(suite):
     return " ".join(x for x in (ran.split(" in ")[0], result) if x)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(root=None, patterns=None, doc=__doc__):
+    """Runs the suites under root that match patterns, by default this repository's; doc is the help's text."""
+    global REPO, PATTERNS, LOGS
+    if root is not None:
+        REPO, PATTERNS, LOGS = root, patterns, root / "build/regress"
+    times_file = LOGS / "times.json"
+    parser = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-j", "--jobs", type=int, default=6, help="suites at a time (default 6)")
     parser.add_argument("--tail", type=int, default=40, help="lines of each failing log to print (default 40)")
     parser.add_argument("filters", nargs="*", help="only suites whose path contains one of these")
     args = parser.parse_args()
 
     LOGS.mkdir(parents=True, exist_ok=True)
-    times = json.loads(TIMES.read_text()) if TIMES.exists() else {}
+    times = json.loads(times_file.read_text()) if times_file.exists() else {}
     todo = sorted(suites(args.filters), key=lambda s: -times.get(s, 1e9))
     if not todo:
         sys.exit("no suites match")
@@ -72,7 +78,7 @@ def main():
             print(f"{status} {took:6.0f}s  {suite}  {summary(suite)}", flush=True)
             if code:
                 failed.append(suite)
-    TIMES.write_text(json.dumps(times, indent=1, sort_keys=True) + "\n")
+    times_file.write_text(json.dumps(times, indent=1, sort_keys=True) + "\n")
 
     for suite in failed:
         lines = (LOGS / log_name(suite)).read_text(errors="replace").splitlines()

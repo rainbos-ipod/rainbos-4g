@@ -33,13 +33,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import build  # noqa: E402
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
 from test_eq import AREA_BYTES, clipped, eq_script, frames, songs  # noqa: E402
 
 WORK = REPO / "build/eq-speed"
 PROBE = Path(os.environ.get("RAINBOW_AUDIO_PROBE",
                             REPO / "research/0048-audio-path/probe/target/release/audio-probe"))
-CUSTOM_EQ = REPO / "extensions/custom-eq"
+CUSTOM_EQ = EXTENSIONS / "custom-eq"
 PRECUT_HOOK = next(site for site, _, stub, _ in build.HOOKS if stub == "hook_eq_precut")
 FAST_EQ = set(getattr(build, "FAST_EQ_OFFSETS", ()))
 FAST_EQ_IRAM = set(getattr(build, "FAST_EQ_IRAM_OFFSETS", ()))
@@ -86,7 +86,7 @@ def probe_steps(row):
 class FastEqInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB, EXTENSIONS):
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see test_e2e.py's docstring")
         WORK.mkdir(parents=True, exist_ok=True)

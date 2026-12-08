@@ -6,7 +6,9 @@ import os, struct, subprocess, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-sys.path.insert(0, str(REPO / "extensions/chapters"))
+sys.path.insert(0, str(REPO / "core"))
+from paths import EXTENSIONS
+sys.path.insert(0, str(EXTENSIONS / "chapters"))
 import chapter_disk
 TESTLIB = REPO / "tools/testlib/target/release/testlib"
 EMU = os.environ.get("RAINBOW_EMU", os.path.expanduser("~/ipod-research/bin/rainbow-emu-0106"))

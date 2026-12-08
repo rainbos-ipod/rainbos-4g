@@ -27,12 +27,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import build_ext  # noqa: E402
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
 
 WORK = REPO / "build/list-keys-test"
 PROBE = HERE / "list-keys-probe"
-EXTENSIONS = REPO / "extensions"
 # Apple's key dispatcher 0xabfbc: where it has read a key's code, and where it is about to run the key's handler.
 SITES = {"k_seen": 0xAC038, "k_action": 0xAC074}
 MB = 0x40000588
@@ -52,7 +51,7 @@ LAST = "turn 200\nwait 1s\n"
 HOLD = "hold select 1500ms\nwait 1s\n"
 HOME = "hold menu 1500ms\nwait 2s\n"
 SETTLE = "wait 10s\n"
-# Music's Songs, and Kelor Elvelven in Songs, as in extensions/up-next/test_up_next.py; Elwyn is Songs' first row.
+# Music's Songs, and Kelor Elvelven in Songs, as in the extensions repository's up-next/test_up_next.py; Elwyn is Songs' first row.
 SONGS, KELOR = 3, 3
 
 
@@ -97,7 +96,7 @@ def events(log):
 class ListKeysInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB, EXTENSIONS):
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)

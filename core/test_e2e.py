@@ -27,6 +27,7 @@ paths.py finds them, through these variables:
     RAINBOW_STOCK      Firmware-4.3.1.1 (default ~/ipod-research/4g-mono/stock/Firmware-4.3.1.1)
     RAINBOW_EMU        rainbow-emu (default ~/code/rainbow-emu/target/release/rainbow-emu)
     RAINBOW_INSTALLER  rainbow-installer (default ~/code/rainbow-ipod-installer/src-tauri/target/release/...)
+    RAINBOS_EXTENSIONS the extensions repository, for Album Artists (default rainbos-extensions beside this one)
 
 Everything it writes goes under build/e2e.
 """
@@ -44,7 +45,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
 from build import HOOKS  # noqa: E402
 from build_ext import api_version  # noqa: E402
 
@@ -161,7 +162,7 @@ def samples(report):
 class CoreInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB, EXTENSIONS):
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see the docstring")
         WORK.mkdir(parents=True, exist_ok=True)
@@ -170,7 +171,7 @@ class CoreInEmulator(unittest.TestCase):
         run(sys.executable, HERE / "build.py", "--stock", STOCK, "--version", RELEASE_VERSION, "--out", WORK / "release-core")
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, REPO / "extensions/hello")
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "research/0035-menu-function")
-        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "extensions/album-artists")
+        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, EXTENSIONS / "album-artists")
         run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "research/0046-setting-item")
         hello = (REPO / "build/ext/hello.rbx").read_bytes()
         cls.stock_site = struct.unpack_from("<I", hello, FIRST_HOOK_EXPECT_AT)[0]
@@ -381,7 +382,7 @@ class CoreInEmulator(unittest.TestCase):
 
     def test_the_load_log_gives_each_extensions_version_and_a_container_without_one_still_loads(self):
         load = self.load("items")
-        version = re.escape(json.loads((REPO / "extensions/album-artists/extension.json").read_text())["version"])
+        version = re.escape(json.loads((EXTENSIONS / "album-artists/extension.json").read_text())["version"])
         self.assertRegex(load, rf"(?im)^load album-artists\.rbx version {version}: API {API}, ")
         self.assertRegex(load, rf"(?im)^load oldhello\.rbx: API {API}, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
 

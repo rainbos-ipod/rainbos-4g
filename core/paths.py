@@ -1,5 +1,6 @@
-"""Where test_e2e.py and measure_heap.py find Apple's firmware and the tools. Each path can be overridden by its
-variable; Apple's firmware is never in this repository."""
+"""Where test_e2e.py and measure_heap.py find Apple's firmware and the tools, and where the tests and release.py
+find the extensions repository. Each path can be overridden by its variable; Apple's firmware is never in this
+repository."""
 
 import os
 from pathlib import Path
@@ -11,3 +12,11 @@ EMU = Path(os.environ.get("RAINBOW_EMU", HOME / "code/rainbow-emu/target/release
 INSTALLER = Path(os.environ.get(
     "RAINBOW_INSTALLER", HOME / "code/rainbow-ipod-installer/src-tauri/target/release/rainbow-installer"))
 TESTLIB = REPO / "tools/testlib/target/release/testlib"
+# The extensions repository, rainbos-extensions, by default checked out beside this one. hello stays here.
+EXTENSIONS = Path(os.environ.get("RAINBOS_EXTENSIONS", REPO.parent / "rainbos-extensions")).expanduser()
+HELLO = REPO / "extensions/hello"
+
+
+def extension_folders(extensions=EXTENSIONS):
+    """Every first-party extension's folder, hello and the extensions repository's, by name."""
+    return sorted([HELLO, *(p.parent for p in extensions.glob("*/extension.json"))], key=lambda p: p.name)
