@@ -1,7 +1,7 @@
 # 0052 audiobooks
 
 The runs behind
-[the audiobook limit measurements](../../../rainbow-ipod-installer/docs/research/audiobook-limits-measured.md),
+[the audiobook limit measurements](../../docs/research/audiobook-limits-measured.md),
 ticket 0052. They play testlib's long audiobook set on stock 3.1.1 in rainbow-emu and record what Now Playing shows
 and what the player does underneath. Nothing here is part of the core.
 

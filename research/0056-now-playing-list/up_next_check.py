@@ -39,7 +39,7 @@ def build():
     trimrun.run("clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-ffreestanding", "-fno-builtin",
                 "-O2", "-fno-pic", f"-DDBG={DBG - 0x10000000:#x}", "-c", HERE / "trim.c", "-o", OUT / "trim39.o")
     (OUT / "syms.json").write_text("{}")
-    trimrun.run(sys.executable, REPO / "tools/armv4t-spike/minilink.py", "--base", hex(BASE), "--syms",
+    trimrun.run(sys.executable, REPO / "research/minilink.py", "--base", hex(BASE), "--syms",
                 OUT / "syms.json", "--out", OUT / "trim39", OUT / "trim39.o")
     return {k: int(v, 16) for k, v in json.loads((OUT / "trim39.symbols.json").read_text()).items()}
 

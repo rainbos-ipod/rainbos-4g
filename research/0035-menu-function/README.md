@@ -1,7 +1,7 @@
 # 0035 menu function
 
 The research extension behind ticket 0035's check of the menu-item path, which
-[the menu-item findings](../../../rainbow-ipod-installer/docs/research/menu-item-extension-code.md) left open. It
+[the menu-item findings](../../docs/research/menu-item-extension-code.md) left open. It
 is a real extension, loaded by the core from `RainbOS\ext`: it registers one function through the RainbOS API,
 points the action word of Music > Composers at the function's ID with `patch_word`, counts calls in a debug
 block at `0x10381000`, and logs its first three calls to `RainbOS\load.txt`. It is not part of the build.

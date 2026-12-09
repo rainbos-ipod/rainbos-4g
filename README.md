@@ -1,83 +1,100 @@
 # RainbOS 4G
 
-Patched-stock firmware for the iPod 4th-generation mono, the first RainbOS. Work happens here, decisions about
-what it should be live in the installer repository.
+RainbOS is patched-stock firmware for the iPod 4th generation with a monochrome screen (the 4G mono). It keeps
+Apple's last firmware for that iPod, RetailOS 3.1.1 (firmware 4.3.1.1), with its interface, sync and playback, and
+adds to it: a small core written into Apple's image fixes bugs and loads extensions, and the features are extensions,
+files on the iPod's data volume that a person picks in the installer app. Holding Menu and Play while the iPod starts
+skips every extension.
 
-**Status: the core loads extensions in the emulator; the player run is next.** What RainbOS is for and how it is shaped is in
-[the firmware spec](../rainbow-ipod-installer/docs/specs/rainbos-4g-firmware.md): a thin core flashed into the image,
-holding every bug fix, the extension loader and a safe-boot combination, with features as extensions on the data
-volume. The work is tracked on
-[the RainbOS 4G map](../rainbow-ipod-installer/issues/initial-research/0030-map-rainbos-4g-from-first-boot-to-first-feature.md).
+This repository holds the firmware: the core, the extension SDK, the smallest example extension, the release
+tooling, the test tooling, and the research notes, specs and developer docs behind them.
 
-## What lives where
+## How RainbOS differs from RepriseOS
 
-- This repository: the RainbOS core, the hello extension, the extension SDK (headers, the versioned API and the
-  3.1.1 symbol file), and the build and check tooling.
-- [rainbos-extensions](../rainbos-extensions): the project's extensions, each with its source, `extension.json`,
-  README and test. They build with this repository's `core/build_ext.py` and `sdk/`, which it finds through
-  `RAINBOS_FIRMWARE`, by default `rainbos-4g` beside it. See [Two repositories](#two-repositories).
-- [rainbow-ipod-installer](../rainbow-ipod-installer): the installer application, the decision map and tickets,
-  the glossary, the installer architecture, and the measurements taken from the device.
-- [rainbow-emu](../rainbow-emu): the iPod 4G emulator the tests boot the firmware in. It is a separate repository,
-  development tooling for this one, not part of the firmware; see [Running the tests](#running-the-tests).
-- `~/ipod-research/4g-mono/`: dumps of the attached player and stock Apple images downloaded for comparison.
-  Outside both repositories, deliberately.
+[RepriseOS](https://github.com/RepriseOS) does the same thing for the iPod Classic (6G, 6.5G and 7G): it patches
+Apple's stock firmware and adds features as extensions, with an installer app that fetches firmware releases and an
+extensions catalog. RainbOS follows that workflow and repository layout for a different iPod: the 4G mono, on
+Apple's RetailOS 3.1.1. The two share no firmware code, because the hardware and Apple's firmware differ; RepriseOS
+was studied and its approaches reimplemented, not copied. Both are GPL-3.0, so code can move between them.
 
-## The one rule that matters
+## Distribution
 
-**No Apple firmware, ever, in this repository.** Not a stock image, not a dump of a player, not a patched image
-built from one. They are Apple's copyrighted work and the dump also contains one person's device data. The
-`.gitignore` here blocks the obvious patterns and it is a net, not a judgement: read what you are about to commit.
+- **Four repositories**, each GPL-3.0:
+  - `rainbos-4g`, this one: the firmware core, the SDK, testlib, the release tooling, research notes, specs and
+    developer docs.
+  - [`rainbos-extensions`](../rainbos-extensions): the project's extensions and the catalog the app reads.
+  - [`rainbow-ipod-installer`](../rainbow-ipod-installer): the Mac app that installs RainbOS.
+  - [`rainbow-emu`](../rainbow-emu): the iPod 4G emulator the tests run in, development tooling for this repository.
+- **Firmware releases** are published on this repository's GitHub Releases from a `vX.Y.Z` tag, each with a
+  manifest the app reads first; see [Firmware releases](#firmware-releases).
+- **Extensions** are released one by one in the extensions repository and listed in its catalog.
+- **The app** downloads the newest firmware release and the extensions from the catalog, and installs both on the
+  iPod. It needs Apple's firmware file, which the person downloads from Apple; no release carries it.
 
-## Measurements to read before planning anything
+## No Apple firmware in this repository
 
-All read-only, on the attached player and the byte-matched stock image, and true whatever this effort becomes.
+No stock image, no dump of a player, no image built from one. They are Apple's copyrighted work, and a dump also
+holds one person's data. The `.gitignore` blocks the obvious patterns; read what you are about to commit. A built
+release holds the one Apple instruction each hook displaces, 4 bytes a hook, beside the project's code.
 
-| What | Where |
-|---|---|
-| Build identity, stock image provenance, coordinate conventions | [retailos-build-identity.md](../rainbow-ipod-installer/docs/research/retailos-build-identity.md) |
-| How far a rewritten image may grow, and why the limit is a memory layout | [osos-size-ceiling.md](../rainbow-ipod-installer/docs/research/osos-size-ceiling.md) |
-| How firmware gets written and recovered | [write-and-recovery-path.md](../rainbow-ipod-installer/docs/research/write-and-recovery-path.md) |
-| That the player's database already carries album artist and the firmware discards it | [album-artists-2004-database.md](../rainbow-ipod-installer/docs/research/album-artists-2004-database.md) |
-| Sixteen byte-verified hook sites for one album-artist implementation | [album-artists-hook-sites.md](../rainbow-ipod-installer/docs/research/album-artists-hook-sites.md) |
-| What the installed Rockbox loader owns | [rockbox-coexistence.md](../rainbow-ipod-installer/docs/research/rockbox-coexistence.md) |
-| Device facts, coordinates, and the read-only probe | [spike-4g-mono-device.md](../rainbow-ipod-installer/docs/spike-4g-mono-device.md) |
-| What 3.1.1 offers code loaded at run time: file layer, heap, cache, what is removable | [osos-runtime-capabilities.md](../rainbow-ipod-installer/docs/research/osos-runtime-capabilities.md) |
-| Where the heap goes: the read-ahead cache, cost per track, Shuffle Songs | [heap-at-run-time.md](../rainbow-ipod-installer/docs/research/heap-at-run-time.md) |
+## Building
 
-The gaps this section used to list are closed: menus, strings and settings in
-[0034](../rainbow-ipod-installer/issues/initial-research/0034-menus-strings-and-settings-in-retailos-3-1-1.md), and booting a modified image in an emulator in
-[0039](../rainbow-ipod-installer/issues/initial-research/0039-emulator-e0-cpu-memory-map-and-simulated-boot-to-apple-s-logo.md)
-to [0041](../rainbow-ipod-installer/issues/initial-research/0041-emulator-e2-headless-runs-scripted-input-screenshots-gdb-and-probes.md). How much heap is free is
-measured in the emulator and on the player by [0033](../rainbow-ipod-installer/issues/initial-research/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md).
+The core and extensions are C and assembly built with Apple's clang for ARM7TDMI (`--target=arm-none-eabi`), with
+GNU binutils for `arm-none-eabi`, on a Mac. Every build reads Apple's firmware, `Firmware-4.3.1.1`, from inside
+`iPod_4.3.1.1.ipsw`, which Apple still serves (see [RetailOS build identity](docs/research/retailos-build-identity.md#obtaining-stock-images-b)):
 
-## Contents today
+```sh
+curl -O https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2691.20060912.ipDcw/iPod_4.3.1.1.ipsw
+unzip iPod_4.3.1.1.ipsw Firmware-4.3.1.1
+python3 tools/release.py --stock Firmware-4.3.1.1 --core-only   # the core alone, into build/release
+python3 tools/release.py --stock Firmware-4.3.1.1               # the core, hello and every extension
+python3 core/build_ext.py --stock Firmware-4.3.1.1 --out build/ext extensions/hello   # one extension
+```
 
-- [`core/`](core/): the RainbOS core: About's Version row reading "RainbOS 0.1", a safe-boot check, a crash screen
-  that leaves out the extension that crashed, a heap report on the data volume, the extension
-  loader, extension strings, menu items, Settings items, lists and Options on a hold of Select, with the core and extension builders, an end-to-end test in rainbow-emu, and the heap sweep.
+`tools/release.py` writes the folder the installer reads; [Firmware releases](#firmware-releases) describes it.
+
+## Using it
+
+Install RainbOS with the [installer app](../rainbow-ipod-installer), which keeps a backup of the iPod's firmware
+and can put it back. To try it without an iPod, boot it in [rainbow-emu](../rainbow-emu); the tests below do.
+
+## Contents
+
+- [`core/`](core/): the RainbOS core: About's Version row reading "RainbOS X.Y", a safe-boot check, a crash screen
+  that leaves out the extension that crashed, a heap report on the data volume, the extension loader, extension
+  strings, menu items, Settings items, lists and Options on a hold of Select, and fixes to Apple's shuffle, EQ, WAV
+  playback and long audiobooks. Its README is the developer guide to the core and the API.
 - [`sdk/`](sdk/): the extension interface: `rainbos.h`, the API, and `apple.ld`, the symbol file of Apple's
   functions and the named hook sites.
 - [`extensions/hello`](extensions/hello/): shows "Hello" as the version on the About screen and ends Music with a
-  Hello item. It stays here, beside the core, because the core's tests build it, and it is the smallest worked
-  example. The project's other extensions are in [rainbos-extensions](../rainbos-extensions).
-- [`research/`](research/): stubs and runs behind the research notes, not part of the build.
-- [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, and
-  long silent audiobooks, for the emulator and the player. Everything in an image is generated.
-- [`tools/regress.py`](tools/regress.py): the full regression. It runs every suite in `core/`, `extensions/` and `tools/`,
-  six at a time, with each suite's output in `build/regress/`; `-j` sets how many at once. The extensions
-  repository's `regress.py` runs its suites through it.
-- [`tools/release.py`](tools/release.py): builds a release from a `vX.Y.Z` tag: the core, hello and every extension in
-  the extensions repository into `build/release/`, the folder the installer reads: `release.json`, the core's patch
-  with "X.Y" built in for the About screen (a build of the core alone reads "RainbOS dev"), the firmware release's
-  manifest `rainbos-4g-manifest.json`, and each extension's `.rbx` beside its `extension.json`. `--core-only` leaves
-  the extensions out, and `--assets DIR` writes the files a GitHub Release carries; see
-  [Firmware releases](#firmware-releases).
-  Each `extension.json` carries its `version` and what the installer's screen shows: `display_name`,
-  `description`, `where`, and optionally `menu_item`, `developer` (hello) and `conflicts`; the tool's docstring
-  describes them. See [Extension versions](#extension-versions).
-- [`tools/armv4t-spike/`](tools/armv4t-spike/) — an unproven ARMv4T compile-and-link spike. Read its README
-  before trusting it. It shows how to assemble and link at an absolute address; it does not show code that runs.
+  Hello item. It stays beside the core, because the core's tests build it, and it is the smallest worked example.
+- [`docs/specs/`](docs/specs/): [the firmware spec](docs/specs/rainbos-4g-firmware.md), what RainbOS is for and
+  how it is shaped.
+- [`docs/research/`](docs/research/): measurements of the device and of Apple's firmware. Findings, not design.
+- [`docs/release-manifest.md`](docs/release-manifest.md): the firmware release and its manifest.
+- [`research/`](research/): the stubs, probes and runs behind the research notes, named by the ticket that made
+  them. They are not part of the build.
+- [`tools/testlib/`](tools/testlib/): builds iPod 4G disk images with a synthetic music library of any size, for the
+  emulator and the player. Everything in an image is generated.
+- [`tools/regress.py`](tools/regress.py): the full regression. It runs every suite in `core/`, `extensions/` and
+  `tools/`, six at a time, with each suite's output in `build/regress/`; `-j` sets how many at once.
+- [`tools/release.py`](tools/release.py): builds a release; see [Firmware releases](#firmware-releases).
+- [`tools/probe_firmware_partition.swift`](tools/probe_firmware_partition.swift): a read-only probe of an attached
+  iPod's firmware partition, described in [the device spike](docs/research/spike-4g-mono-device.md).
+
+## Measurements to read before changing the core
+
+| What | Where |
+|---|---|
+| Build identity, stock image provenance, coordinate conventions | [retailos-build-identity.md](docs/research/retailos-build-identity.md) |
+| How far a rewritten image may grow, and why the limit is a memory layout | [osos-size-ceiling.md](docs/research/osos-size-ceiling.md) |
+| How firmware gets written and recovered | [write-and-recovery-path.md](docs/research/write-and-recovery-path.md) |
+| What the installed Rockbox loader owns | [rockbox-coexistence.md](docs/research/rockbox-coexistence.md) |
+| Device facts, coordinates, and the read-only probe | [spike-4g-mono-device.md](docs/research/spike-4g-mono-device.md) |
+| What 3.1.1 offers code loaded at run time: file layer, heap, cache, what is removable | [osos-runtime-capabilities.md](docs/research/osos-runtime-capabilities.md) |
+| Where the heap goes: the read-ahead cache, cost per track, Shuffle Songs | [heap-at-run-time.md](docs/research/heap-at-run-time.md) |
+| Menus, strings and settings in 3.1.1 | [menus-strings-settings.md](docs/research/menus-strings-settings.md) |
+| Other PortalPlayer firmware projects and what was learned from them | [other-portalplayer-projects.md](docs/research/other-portalplayer-projects.md) |
 
 ## Running the tests
 
@@ -94,17 +111,19 @@ overrides each default:
 | `RAINBOW_STOCK` | `~/ipod-research/4g-mono/stock/Firmware-4.3.1.1` |
 | `RAINBOW_INSTALLER` | `~/code/rainbow-ipod-installer/src-tauri/target/release/rainbow-installer` |
 
-Point `RAINBOW_EMU` at a copy of the binary that no rebuild changes, so a run is not affected by work on the
-emulator:
-
 ```sh
-RAINBOW_EMU=~/ipod-research/bin/rainbow-emu-0106 python3 core/test_e2e.py
+python3 core/test_e2e.py          # the core and extensions booted end to end
+python3 tools/test_release.py     # the release tool
+python3 tools/regress.py -j 4     # every suite, four at a time
 ```
 
-## Two repositories
+Point `RAINBOW_EMU` at a copy of the binary that no rebuild changes, so a run is not affected by work on the
+emulator.
 
-The extensions moved to their own repository in ticket 0143, as RepriseOS keeps its extensions apart; their history
-came with them. Each repository finds the other through a variable, or else a checkout beside it:
+## Finding the extensions repository
+
+The extensions live in their own repository, as RepriseOS keeps its extensions apart. Each repository finds the
+other through a variable, or else a checkout beside it:
 
 | From | Finds | Variable | Default |
 |---|---|---|---|
@@ -133,7 +152,7 @@ with the release's version bumps. The tool refuses a release where an extension'
 and its version doesn't, or where a version went down, naming each, and then writes nothing. The builds are
 reproducible, so an unchanged extension builds the same bytes; a new compiler changes every `.rbx`, and so does a
 new API minor in `sdk/rainbos.h`, which every header carries; then, after checking nothing else changed, delete the
-record and run the tool again. API 1.6 (ticket 0107), 1.7 (ticket 0125) and 1.8 (ticket 0134) did so: only each header's minor changed. `--record` points it elsewhere.
+record and run the tool again. `--record` points it elsewhere.
 
 ## Firmware releases
 
@@ -143,3 +162,8 @@ Apple's firmware from a private location named by a repository secret, builds th
 The release names the oldest app that can install it; the app releases separately, and takes the extensions from
 the extensions catalog, so a firmware release bundles none. [docs/release-manifest.md](docs/release-manifest.md)
 documents the manifest for the app and how to run each of the workflow's steps on a Mac.
+
+## Licence
+
+RainbOS is free software under the GNU General Public License, version 3 only; see [LICENSE](LICENSE). Extensions
+built with the SDK are GPL-3.0 too, as RepriseOS's are.

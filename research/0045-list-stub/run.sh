@@ -15,7 +15,7 @@ EMU=${EMU:-$HOME/code/rainbow-emu}
 mkdir -p "$D/out"
 cd "$D/out"
 clang --target=arm-none-eabi -mcpu=arm7tdmi -marm -ffreestanding -fno-builtin -O2 -fno-pic -c ../list.c -o list.o
-python3 "$D/../../tools/armv4t-spike/minilink.py" --base 0x380000 --syms ../syms.json --out list list.o >/dev/null
+python3 "$D/../minilink.py" --base 0x380000 --syms ../syms.json --out list list.o >/dev/null
 sym() { python3 -c "import json;print(int(json.load(open('list.symbols.json'))['$1'],16))"; }
 le() { python3 -c "import struct;print(struct.pack('<I',$1 & 0xffffffff).hex())"; }
 # Vtable words are offsets from the vtable, not addresses: stock 0x262e4 holds 0x4e698 (0x7492c - 0x26294).

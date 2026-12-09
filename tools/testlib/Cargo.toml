@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Builds iPod 4G disk images holding a synthetic music library, for the emulator and the player"
 publish = false
+license = "GPL-3.0-only"
 
 # A second FAT implementation, to read back what fat32.rs and the firmware write.
 [dependencies]

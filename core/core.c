@@ -1,4 +1,4 @@
-/* RainbOS 4G core. Milestone M1, ticket 0033 in the installer repository: the safe-boot check, one file read
+/* RainbOS 4G core. Milestone M1, ticket 0033: the safe-boot check, one file read
  * through Apple's file layer, and a heap report written to the data volume. Milestone M2, ticket 0035: the
  * extension loader, the hook framework and the RainbOS API. */
 

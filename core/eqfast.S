@@ -1,4 +1,4 @@
-@ The EQ's filter passes, ticket 0069 in the installer repository (amended 2026-12-06). eq.c's core_eq_run, which
+@ The EQ's filter passes, ticket 0069 (amended 2026-12-06). eq.c's core_eq_run, which
 @ Apple's EQ veneer 0x208f0 calls in place of its fast-RAM EQ, runs one pass a software stage a channel. A pass is
 @ Apple's Direct Form I biquad, y = (b0 x + b1 x1 + b2 x2 + A1 y1 + A2 y2) >> 24 in 64 bits, kept to 32 bits,
 @ sample for sample, but:

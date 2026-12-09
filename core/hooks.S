@@ -205,7 +205,7 @@ ext_trampoline_end:
 @ --- Long audiobook fixes (ticket 0071) ---
 @ Routines that build.py's AUDIOBOOK_FIXES branch to from Apple's code. They stay in .text.hooks, which the link
 @ keeps with hook_boot, because nothing in the link refers to them. They reach Apple's code through absolute
-@ addresses, which the core's link does not relocate. The findings are in the installer repository's
+@ addresses, which the core's link does not relocate. The findings are in
 @ docs/research/audiobook-limits-measured.md (ticket 0052).
     .section .text.hooks, "ax"
 

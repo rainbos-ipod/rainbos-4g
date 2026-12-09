@@ -1,7 +1,7 @@
 # 0069, amended: the fast EQ and Crossfeed's loop
 
 Scripts behind the fast EQ in [the core](../../core/README.md#the-fast-eq) and Crossfeed's assembly loop, and the
-findings in [the audio path note](../../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md#the-cost-of-the-eq-and-crossfeed-per-sample).
+findings in [the audio path note](../../docs/research/audio-path-and-eq.md#the-cost-of-the-eq-and-crossfeed-per-sample).
 Nothing here holds Apple bytes: the scripts read the stock image from `~/ipod-research` at run time, and `runs/`,
 which holds fast-RAM dumps with Apple's code in them, is ignored.
 

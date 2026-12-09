@@ -1,6 +1,6 @@
 /* The RainbOS 4G symbol file: Apple's RetailOS 3.1.1 functions and the named hook sites, by address in the code
  * alias at 0, where osos runs. Names and addresses only, never Apple's bytes. It is a linker script, so the core and
- * extensions bind to it directly. Each function is described in the installer repository's research notes: the
+ * extensions bind to it directly. Each function is described in the research notes: the
  * file layer in docs/research/osos-runtime-capabilities.md, the script engine in menu-item-extension-code.md. */
 
 /* Files. Paths are volume-relative, with backslashes and no leading separator. */
@@ -32,7 +32,7 @@ apple_call           = 0x12e068; /* (scope, [function + 0x34], nargs, argv, &res
 
 /* Natives of the screen controller G[0x99d], the list G[0x99e] and the browse object G[0x9ad], called with their
  * C object as this. Keys are a phase and a code, the RAINBOS_KEY_ names in rainbos.h: (3, 0x6e) is releasing Menu
- * and (3, 0x6f) releasing Select, a click on a row. Handlers are tagged function IDs. The installer repository's
+ * and (3, 0x6f) releasing Select, a click on a row. Handlers are tagged function IDs. 
  * docs/research/list-key-codes.md has the table. */
 apple_title_save     = 0x1ba10;  /* (controller, element) */
 apple_title          = 0x1b848;  /* (controller, element, string ID, provider) sets the next screen's title */

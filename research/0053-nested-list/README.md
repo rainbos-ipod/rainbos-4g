@@ -1,7 +1,7 @@
 # 0053 nested list stub
 
 The research stub behind
-[the nested-list findings](../../../rainbow-ipod-installer/docs/research/nested-lists.md), ticket 0053. It is an
+[the nested-list findings](../../docs/research/nested-lists.md), ticket 0053. It is an
 extension on the core's lists, not part of the build: a three-level list, Shows (8 rows), Episodes (4) and Chapters
 (5), that opens from the last Music item and from holding Select on a browse row, Artists among them. Choosing a
 show or an episode opens the next level, choosing a chapter marks it with `*`, and Menu goes back a level each time.

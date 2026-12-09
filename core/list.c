@@ -1,5 +1,5 @@
 /* Extension lists, API 1.3: lists on Apple's browse list screens, with the rows an extension gives, each opened from
- * a menu item, a key's hook, or the list before it. The installer repository's docs/research/apple-list-screens.md
+ * a menu item, a key's hook, or the list before it. docs/research/apple-list-screens.md
  * describes the screens and docs/research/nested-lists.md how a list opens from a list; its stubs, tickets 0045 and
  * 0053, and Custom EQ, ticket 0073, opened lists this way before the core did.
  *

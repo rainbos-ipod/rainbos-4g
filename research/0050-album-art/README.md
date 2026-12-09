@@ -1,7 +1,7 @@
 # 0050: album art on the 4G mono
 
-Stubs and runs behind [the album art findings](../../../rainbow-ipod-installer/docs/research/album-art-on-the-4g-mono.md),
-ticket [0050](../../../rainbow-ipod-installer/issues/features/0050-album-art-on-the-4g-mono.md). Research only, not
+Stubs and runs behind [the album art findings](../../docs/research/album-art-on-the-4g-mono.md),
+ticket 0050. Research only, not
 part of the build. `run.sh` repeats every measurement in the note in about two minutes.
 
 Nothing here holds Apple bytes. Screens of Apple's interface, frame buffer dumps, the test pictures (made from a

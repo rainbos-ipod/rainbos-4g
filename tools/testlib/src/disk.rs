@@ -8,7 +8,7 @@ use std::io::{self, Seek, SeekFrom, Write};
 use std::path::Path;
 
 pub const SECTOR: u64 = 512;
-/// MBR entry 0, type `0x00`, as on the player (docs/spike-4g-mono-device.md in the installer repository).
+/// MBR entry 0, type `0x00`, as on the player (docs/research/spike-4g-mono-device.md).
 pub const FIRMWARE_START: u64 = 63;
 pub const FIRMWARE_SECTORS: u64 = 80_262;
 /// MBR entry 1, FAT32, directly after the firmware partition.

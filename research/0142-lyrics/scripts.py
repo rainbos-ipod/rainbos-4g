@@ -3,8 +3,7 @@
 
 Run rainbow-emu's break_log example with --break 0x8f97c --mem r4:0x20:2, the interpreter just after it has set up a
 context whose + 0x20 is the bytecode PC, and give this its output: each PC becomes the global ID of the script it
-starts, read from the stock image's TCmd resource 0x2380 (docs/research/tcmd-bytecode.md in the installer
-repository). The image is read from $RAINBOW_STOCK and never copied."""
+starts, read from the stock image's TCmd resource 0x2380 (docs/research/tcmd-bytecode.md). The image is read from $RAINBOW_STOCK and never copied."""
 import os
 import re
 import struct

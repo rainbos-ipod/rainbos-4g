@@ -65,7 +65,7 @@ VERSION_RE = re.compile(r"[0-9A-Za-z.\-]{1,4}")
 # Apple's shuffle bugs that iPodFirm's Shuffle Fixes names, rewritten in place in Apple's code, so they cost no code
 # space. Each entry: image offset, the SHA-256 of the stock bytes it replaces, and the new instructions, with
 # branches given as (mnemonic, target) and encoded here. The findings, with the runs that verified each fix, are in
-# the installer repository's docs/research/album-shuffle.md (ticket 0047).
+# docs/research/album-shuffle.md (ticket 0047).
 SHUFFLE_FIXES = [
     # Bug 3: the album shuffle's inner loop, 0x4b884 to 0x4b8b8, swaps work[k] with work[j] where j counts from
     # the album's start, so songs move between albums and some play twice while others never play. It now swaps
@@ -122,7 +122,7 @@ def shuffle_fix_bytes(site, words):
 # bytes), so it stops a slot early and every WAV track loses its last 1,152 frames. The add becomes `mov r0, r0`:
 # the bytes left are the end minus the position, and the decoder reads the remainder into its last slot and
 # zero-fills the rest, as it already does for a short slot. Found by ticket 0049 (docs/research/
-# gapless-between-tracks.md in the installer repository); each entry as in SHUFFLE_FIXES.
+# gapless-between-tracks.md); each entry as in SHUFFLE_FIXES.
 WAV_FIXES = [
     (0x4F09C, "5889f68424af12f42bc1285bcd6fc3725fcbb0380bd06adaac76133ab6a55b5f", [
         0xE1A00000,          # mov r0, r0, was add r0, r0, r5
@@ -132,8 +132,8 @@ WAV_FIXES = [
 
 
 # --- Long audiobook fixes (ticket 0071) ---
-# Apple's limits on long audiobooks that ticket 0052 measured (docs/research/audiobook-limits-measured.md in the
-# installer repository). Each entry as in SHUFFLE_FIXES, except that a branch's target may also be the name of a
+# Apple's limits on long audiobooks that ticket 0052 measured (docs/research/audiobook-limits-measured.md).
+# Each entry as in SHUFFLE_FIXES, except that a branch's target may also be the name of a
 # routine in hooks.S's audiobook block, resolved from the link.
 UNCACHED = 0x10000000
 AUDIOBOOK_FIXES = [
@@ -230,7 +230,7 @@ def audiobook_fix_bytes(site, words, syms):
 
 # --- Now Playing list fix (ticket 0095) ---
 # Apple keeps five order caches of 4 bytes a track for the playing list, and on a list of songs two are copies of a
-# third (docs/research/now-playing-list-memory.md in the installer repository, ticket 0056). A branch over the first
+# third (docs/research/now-playing-list-memory.md, ticket 0056). A branch over the first
 # instruction of three of Apple's list functions goes to now_playing.c, so the copies are not built: Shuffle Songs
 # costs 53.4 bytes a track instead of 73.2 in the emulator. Each entry as in AUDIOBOOK_FIXES.
 NOW_PLAYING_FIXES = [

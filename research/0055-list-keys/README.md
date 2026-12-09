@@ -1,7 +1,7 @@
 # 0055 list keys
 
 The research extension behind
-[the list key-code findings](../../../rainbow-ipod-installer/docs/research/list-key-codes.md), ticket 0055. It logs
+[the list key-code findings](../../docs/research/list-key-codes.md), ticket 0055. It logs
 which handler Apple's screen controller runs for each key on an extension list and on Apple's own screens. It is not
 part of the core and not a shipped extension.
 

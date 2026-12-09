@@ -1,6 +1,6 @@
 # 0137 Now Playing chapter
 
-The stub behind [ticket 0137](../../../rainbow-ipod-installer/issues/features/0137-the-chapter-s-name-on-now-playing.md):
+The stub behind ticket 0137:
 Now Playing's album line shows the playing chapter's name. Not part of the build.
 
 `np_chapter.c` hooks `np_string` and `view_draw`. On the provider's lookup of the album line, `0x3322`, it writes the

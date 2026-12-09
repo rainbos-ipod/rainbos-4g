@@ -4,7 +4,7 @@
     python3 core/test_memory.py
 
 Apple's cache, filled by 0x31c9c just after the import, asks for 128 blocks of 256 KiB and takes all of the heap
-but about 2 MiB (docs/research/heap-at-run-time.md in the installer repository). The core names the drive in its
+but about 2 MiB (docs/research/heap-at-run-time.md). The core names the drive in its
 report, RainbOS/heap.txt, after the power line, and every sample carries cache_blocks, the blocks the cache got. The
 core does not change the cache's size on any disk: a smaller cache for flash is the flash-cache extension's job
 (installer ticket 0131). The flash-cache runs this file had for ticket 0037 (an audiobook, 30,000 tracks and a

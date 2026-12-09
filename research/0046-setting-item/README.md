@@ -1,7 +1,7 @@
 # 0046 setting item
 
 The research extension behind ticket 0046's
-[findings on Settings items](../../../rainbow-ipod-installer/docs/research/settings-items.md). It adds one On/Off
+[findings on Settings items](../../docs/research/settings-items.md). It adds one On/Off
 item, Stub Setting, to Settings after Sound Check, through the core's API 1.2: `register_value` for the value it
 shows and `add_setting` for the item. Select flips the value and saves it to `RainbOS\setting.set`, which it reads
 back in `rainbos_init`. It is not part of the build; `core/test_e2e.py` loads it in its tenth run.

@@ -3,6 +3,7 @@ name = "shufprobe"
 version = "0.1.0"
 edition = "2021"
 publish = false
+license = "GPL-3.0-only"
 
 # rainbow-emu at 46477d2, cloned into ../target/rainbow-emu so other agents' edits don't change the runs.
 [dependencies]

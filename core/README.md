@@ -1,27 +1,9 @@
 # The RainbOS 4G core
 
-Milestone M1, [ticket 0033](../../rainbow-ipod-installer/issues/initial-research/0033-the-smallest-core-safe-boot-one-file-read-and-a-heap-report.md),
-is the smallest core that proves the build, the write and the recovery, and takes the first heap measurements.
-Milestone M2, [ticket 0035](../../rainbow-ipod-installer/issues/initial-research/0035-extension-loader-hooks-and-a-first-trivial-extension.md),
-adds the extension loader, the hook framework and the RainbOS API. Milestone M3,
-[ticket 0037](../../rainbow-ipod-installer/issues/initial-research/0037-the-first-memory-fix-chosen-from-the-heap-report.md),
-tells flash from a hard disk and reports the read-ahead cache.
-[Ticket 0054](../../rainbow-ipod-installer/issues/initial-research/0054-a-string-and-menu-item-provider-for-extensions.md)
-adds extension strings and menu items, and
-[ticket 0046](../../rainbow-ipod-installer/issues/features/0046-how-a-setting-shows-and-changes-its-value.md)
-Settings items that show a value.
-[Ticket 0083](../../rainbow-ipod-installer/issues/features/0083-album-shuffle-in-the-emulator.md) fixes two
-shuffle bugs,
-[ticket 0069](../../rainbow-ipod-installer/issues/features/0069-eq-fix-in-the-emulator.md) stops Apple's EQ
-presets clipping, and
-[ticket 0077](../../rainbow-ipod-installer/issues/features/0077-gapless-playback-in-the-emulator.md) makes WAV tracks
-play to their end, and
-[ticket 0071](../../rainbow-ipod-installer/issues/features/0071-long-audiobooks-fix-in-the-emulator.md) fixes four
-limits on long audiobooks.
-[Ticket 0075](../../rainbow-ipod-installer/issues/features/0075-up-next-queue-in-the-emulator.md) adds lists for
-extensions, and
-[ticket 0098](../../rainbow-ipod-installer/issues/features/0098-a-crash-screen-and-skipping-the-extension-that-crashed.md)
-a crash screen. The core does twelve things.
+The core is the part of RainbOS written into Apple's firmware image. It checks for safe boot, loads extensions and
+gives them an API, hooks and Apple's lists, strings, menus and Settings, tells flash from a hard disk, reports the
+heap, fixes two shuffle bugs, stops Apple's EQ presets clipping, plays WAV tracks to their end, fixes four limits on
+long audiobooks, and shows a crash screen. The core does twelve things.
 
 - **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
   driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
@@ -44,7 +26,7 @@ a crash screen. The core does twelve things.
   revision says iFlash; any other disk is flash, as RepriseOS decides on the Classic. The core names the disk in the
   report. The core leaves the cache's size to Apple on every disk. A smaller cache for flash was tried as an
   extension and withdrawn
-  ([ticket 0131](../../rainbow-ipod-installer/issues/features/0131-the-smaller-flash-cache-as-an-extension-in-the-emulator.md)).
+  (ticket 0131).
 - **One file read.** It reads `RainbOS\hello.txt` from the data volume through Apple's file layer, open, read and
   close, and copies the first 48 bytes into the report.
 - **Heap report.** It writes `RainbOS\heap.txt`: free heap (`0x103ca088`), used bytes, the allocation count, a
@@ -61,7 +43,7 @@ a crash screen. The core does twelve things.
   seed as it read it, and a seed of 0, `0x7fffffff` or `0x80000001` stopped the generator on an index one past the
   end; the seed now becomes 1 to `0x40000000` and the state marks itself seeded. Shuffle Songs and Albums play as
   on stock. The findings are in
-  [album-shuffle.md](../../rainbow-ipod-installer/docs/research/album-shuffle.md).
+  [album-shuffle.md](../docs/research/album-shuffle.md).
 - **EQ pre-cut.** Apple's EQ filters each sample in 32 bits and clamps it back to 16 bits with no pre-cut, so a
   preset that boosts clips loud music at its boost: R & B adds +7.4 dB near 100 Hz. As Apple's EQ loader fills
   the EQ block, [`eq.c`](eq.c) lowers the preset's software stages by their peak gain. See [The EQ
@@ -74,9 +56,9 @@ a crash screen. The core does twelve things.
   slot, so it stops a slot early and every WAV track loses its last 1,152 frames, 26 ms. `WAV_FIXES` in `build.py`
   turns the add at `0x4f09c` into `mov r0, r0`, so the decoder reads the remainder into its last slot and zero-fills
   the rest of it, as it does for any short slot. Found by
-  [ticket 0049](../../rainbow-ipod-installer/docs/research/gapless-between-tracks.md); `test_eq.py` checks that
+  [ticket 0049](../docs/research/gapless-between-tracks.md); `test_eq.py` checks that
   each song plays stock's frames and then the 1,152 stock loses.
-- **Long audiobook fixes.** Four limits [ticket 0052](../../rainbow-ipod-installer/docs/research/audiobook-limits-measured.md)
+- **Long audiobook fixes.** Four limits [ticket 0052](../docs/research/audiobook-limits-measured.md)
   measured, fixed in `AUDIOBOOK_FIXES` in `build.py` and the routines at the end of `hooks.S`. A version 1 `mdhd`,
   which a book past 2^32 samples needs, no longer stops the book opening: the parser's branch at `0x135774` goes to
   `ab_mdhd_version`, which reads it. Seeks no longer land early on screen: the AAC player's two conversions from
@@ -88,7 +70,7 @@ a crash screen. The core does twelve things.
   `0x14514ee0`, `0x103c99c8`) become three tables of 1,025 starts in the core's RAM, 12 KiB, and their caps rise
   to 1,024.
 - **Now Playing list fix.** Apple keeps five order caches of 4 bytes a track for the playing list, and on a list
-  of songs two are copies of a third ([ticket 0056](../../rainbow-ipod-installer/docs/research/now-playing-list-memory.md)).
+  of songs two are copies of a third ([ticket 0056](../docs/research/now-playing-list-memory.md)).
   `NOW_PLAYING_FIXES` in `build.py` branches over the first instruction of three of Apple's list functions to
   [`now_playing.c`](now_playing.c): `np_position` answers `0x7205c`, entry to position, by scanning the order's
   track array instead of building its sorted pairs; `np_find_id` answers `0x65394`, ID to entry, from the play
@@ -217,8 +199,8 @@ crashes the player the way a file on the disk says; see [The crash screen](#the-
 runs, three at a time, in about three minutes.
 
 `measure_heap.py` boots stock 3.1.1 on libraries of increasing size and prints a table of free heap at each point
-that matters. The results are in the installer repository's
-[heap research](../../rainbow-ipod-installer/docs/research/heap-at-run-time.md).
+that matters. The results are in the
+[heap research](../docs/research/heap-at-run-time.md).
 
 ## Where it runs
 
@@ -277,7 +259,7 @@ report that stopped at its first tick and a `load.txt` with no `chosen` lines.
 
 ## The EQ pre-cut
 
-Ticket 0048's [audio path findings](../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md) give the
+Ticket 0048's [audio path findings](../docs/research/audio-path-and-eq.md) give the
 path. A preset is up to five filter numbers into a table of 55 records of 40 bytes, at data `0x10392e74` on the
 4G, its address in the RAM word `0x1041b5b8` and its count in `0x103925d8`. Each record is a Q24 biquad, `b0 b1 b2
 a1 a2` at 44.1 kHz then at 48 kHz, or a WM8975 bass or treble value. At each play start the loader `0x105884`, on
@@ -397,7 +379,7 @@ event=tick ms=10114 free=1881384 used=26263532 allocs=8971 free_blocks=8 free_su
 ```
 
 Format 3 added what RainbOS's code, data and heap take
-([ticket 0100](../../rainbow-ipod-installer/issues/features/0100-each-extension-s-memory-in-the-core-s-report.md)),
+(ticket 0100),
 after RepriseOS's per-package figures. The header's `core` line gives the core's image, its code and initialised
 data, and its `.bss`, which live in RAM after Apple's image, outside Apple's heap. An `ext` line for each loaded
 extension, in load order, gives its file, its ID, its image, its `.bss`, the trampolines the loader built for its
@@ -435,7 +417,6 @@ writes nothing.
 
 ## The crash screen
 
-[Ticket 0098](../../rainbow-ipod-installer/issues/features/0098-a-crash-screen-and-skipping-the-extension-that-crashed.md).
 On 3.1.1 the image's vectors at `0x4`, `0xc` and `0x10` branch to handlers that call `0x3b604(sp, kind)`; on the
 CPU that prints `CPU_exception_handler` through a semihosting call and restarts the player through `0x144600`, and
 on the COP it sets a bit in a shared word and puts the COP to sleep for good, after which the CPU restarts the
@@ -595,7 +576,7 @@ the answer, `0x755d8`, so it sees every lookup in every chain, with Apple's answ
   label and value ID given. Selecting the item runs the action, and Apple redraws the row afterwards, so the
   action only changes the value. Where the value is kept is the extension's business; Apple's Preferences file
   can't hold it. See [the stub](../research/0046-setting-item/) and
-  [the findings](../../rainbow-ipod-installer/docs/research/settings-items.md).
+  [the findings](../docs/research/settings-items.md).
 - **Limits.** 256 strings and values, 32 added items, 4 menus. Calls past them return 0 or -1. Add strings and items
   from `rainbos_init`, which runs before boot builds the menus; a menu added to after that is not rebuilt.
 
@@ -638,7 +619,6 @@ extension that hooks it is refused as `taken` by the core.
 
 ### Before the volume unmounts
 
-[Ticket 0125](../../rainbow-ipod-installer/issues/features/0125-the-core-tells-extensions-before-the-volume-unmounts.md).
 When a computer on USB has set the player's configuration, 3.1.1 shows "Do not disconnect", stops the music and
 calls `0xbb7fc` in the interface task, which unmounts the data volume, retrying every millisecond while any file on
 it is open; the computer gets the disk only when that finishes, at `0xbb854`. A file an extension keeps open holds
@@ -654,8 +634,8 @@ each keep a file open, with and without the call.
 ### Lists
 
 [`list.c`](list.c) opens a list for an extension on Apple's browse list screens, as
-[ticket 0045's findings](../../rainbow-ipod-installer/docs/research/apple-list-screens.md#proposal) propose, and a
-list from a list, as [ticket 0053's](../../rainbow-ipod-installer/docs/research/nested-lists.md) found. The
+[ticket 0045's findings](../docs/research/apple-list-screens.md#proposal) propose, and a
+list from a list, as [ticket 0053's](../docs/research/nested-lists.md) found. The
 extension describes it in a `struct rainbos_list`: a title's string ID, a row count, `row_text(row)`, which returns
 the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list has gone. Either function may be 0.
 
@@ -677,7 +657,7 @@ the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list
   so a list opens the same way from a Music or Settings item, from a hook on a key's path, from the core's hold
   hook for Options, and from another list's `choose`. Before it sets the handler, `open_list` saves Play/Pause, Menu
   and Select, `(3, 0x10)`, `(3, 0x6e)` and `(3, 0x6f)`, on the screen showing with member `0x6c` (`0x1b9e0`), so
-  Menu back to that screen binds them as they were, as [ticket 0055](../../rainbow-ipod-installer/docs/research/list-key-codes.md)
+  Menu back to that screen binds them as they were, as [ticket 0055](../docs/research/list-key-codes.md)
   found Apple's lists save Play/Pause. The handler shows the list header (`0x1bad8`), pushes the
   screen (`0x74a`) and binds Menu and Select, `(3, 0x6e)` and `(3, 0x6f)`, to the core's functions, global IDs
   `0x1040` to `0x1043`, after the extensions' 64. When Select is still down, the list was opened by holding it,
@@ -700,11 +680,10 @@ the row's UTF-8 text, `choose(row)` for Select, and `closed()` for when the list
 
 ### Options
 
-Built for [ticket 0134](../../rainbow-ipod-installer/issues/features/0134-podcast-description-list-in-the-emulator.md),
-whose Podcast Descriptions was withdrawn; Up Next and Chapters use it. Holding
+Up Next and Chapters use Options. Holding
 Select on a row of any of Apple's music lists, a song, album, artist, episode or book, ends in Apple's add to
 On-The-Go, `0xb1cd4(manager, row)`, with row -1 for the album or artist chosen in its list
-([0067](../../rainbow-ipod-installer/docs/research/up-next-queue.md#3-which-key-and-how-a-choice-reaches-extension-code)).
+([0067](../docs/research/up-next-queue.md#3-which-key-and-how-a-choice-reaches-extension-code)).
 More than one extension wants that hold, and a site takes one hook, so the core holds `0xb1cd4` and opens Options,
 a list titled Options, with the options extensions add through `add_option(order, option)` (API 1.8). Each
 `struct rainbos_option` has `text(manager, row)`, the row's text, or 0 when the option does not apply to the held

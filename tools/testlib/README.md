@@ -1,8 +1,7 @@
 # testlib
 
 Builds raw iPod 4G disk images that hold a synthetic music library of any size, for stock RetailOS 3.1.1 in
-[rainbow-emu](../../../rainbow-emu) and on the player through a card reader. Ticket
-[0042](../../../rainbow-ipod-installer/issues/initial-research/0042-test-library-generator-fat32-disk-images-with-a-music-database-of-any-size.md).
+[rainbow-emu](../../../rainbow-emu) and on the player through a card reader.
 
 Everything in an image is generated: the partition table, the FAT32 volume, the iTunesDB and the audio. No Apple
 bytes go in or come out, and the same options always produce the same bytes.
@@ -39,7 +38,7 @@ a few megabytes on disk.
 ## What an image holds
 
 The disk is laid out like the development player's
-([device facts](../../../rainbow-ipod-installer/docs/spike-4g-mono-device.md)):
+([device facts](../../docs/research/spike-4g-mono-device.md)):
 
 | Sectors | What |
 |---|---|
@@ -106,7 +105,7 @@ episodes: the podcast flag at `mhit +0xa7`, skip when shuffling, remember the po
 episode on its podcast Now Playing, which shows the chapter's title above the bar at the first Select and the show
 notes (title, release date, length and description) at the second, as the player does with iTunes' episodes.
 Everything else is as it is without the option. 3.1.1's reading of these is in
-[podcasts on 3.1.1](../../../rainbow-ipod-installer/docs/research/podcasts-on-3-1-1.md), and
+[podcasts on 3.1.1](../../docs/research/podcasts-on-3-1-1.md), and
 `tools/test_testlib_podcasts.py` checks those screens on stock 3.1.1.
 
 `--lyrics` adds six songs, album "Lyrics" by "Rainbow Test Lyrics", after every other track and first in Rainbow Test,
@@ -135,8 +134,8 @@ light square, a band of colours and stripes, `--side` wide and `--height` high. 
 scan, `--separate-scans` for one scan a component, or `--progressive` for spectral selection: a DC scan, then one
 scan of the rest for each component. `--restart <n>` puts a restart marker every n MCUs, and `--noise <n>` adds grain
 of up to n levels to each pixel from a fixed seed, which makes the file as large as a photograph's: a 300-pixel
-cover with `--noise 48` is 40 KB and a 1,400-pixel one with `--noise 16` 453 KB, close to ticket 0050's 42 KB and
-460 KB. The image crate's decoder reads every kind back to the picture, in the crate's tests, except one scan a
+cover with `--noise 48` is 40 KB and a 1,400-pixel one with `--noise 16` 453 KB, close to the 42 KB and
+460 KB of real cover photographs of those sizes. The image crate's decoder reads every kind back to the picture, in the crate's tests, except one scan a
 component, which it gets wrong and macOS's decoder reads.
 
 `png` writes the same picture as a PNG, in `src/png_cover.rs`: RGB at 8 bits by default, or `--colour grey`,
@@ -154,7 +153,7 @@ sample rate, as iTunes writes it, so a 28-hour file at 44.1 kHz has more samples
 gets a version 1 header. Every frame is identical, so the sample-size table is one value and the set is about
 220 MB. ffmpeg decodes all of it as silence at the stated length and seeks to hour 27 of the 28-hour file. These
 files are for measuring the length limit in
-[the audiobook findings](../../../rainbow-ipod-installer/docs/research/mp4-audiobook-length.md).
+[the audiobook findings](../../docs/research/mp4-audiobook-length.md).
 
 The tracks carry iTunes' audiobook markings (type `M4B `, skip when shuffling, remember position), but 3.1.1 reads
 only the last two. Whether its Audiobooks menu lists them is not yet checked.
@@ -164,5 +163,4 @@ only the last two. Whether its Audiobooks menu lists them is not yet checked.
 In rainbow-emu, counting the importer's `mhit` read (`0xb68c0`) and track accept (`0xb6930`) with
 `examples/pc_count.rs`: 3.1.1 opens the database once at boot and accepts every record of the 100-track,
 5,000-track and 100-plus-21-audiobook images, skipping none. The import happens while the first-boot Language
-menu waits for input. Import time per track grows with the library size; see ticket 0042's resolution for the
-50,000-track run.
+menu waits for input. Import time per track grows with the library size.
