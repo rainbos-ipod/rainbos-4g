@@ -1,7 +1,7 @@
 # 0047 album shuffle
 
 The runs and models behind ticket 0047's
-[findings on album shuffle](../../../rainbow-ipod-installer/docs/research/album-shuffle.md). Nothing here is part
+[findings on album shuffle](../../docs/research/album-shuffle.md). Nothing here is part
 of the build, and nothing here holds Apple bytes: the runs read the stock image from `~/ipod-research`.
 
 | File | What it is |

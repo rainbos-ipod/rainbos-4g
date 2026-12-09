@@ -1,7 +1,7 @@
 # 0067 up next queue stub
 
 The research stub behind
-[the up next queue findings](../../../rainbow-ipod-installer/docs/research/up-next-queue.md), ticket 0067. It
+[the up next queue findings](../../docs/research/up-next-queue.md), ticket 0067. It
 sends Apple's own hold-Select add to the playing queue instead of On-The-Go: after the playing song (Play Next)
 or at the end (Play Later), and checks in `rainbow-emu` that the player plays them in that order without stopping
 the song it is playing. It is not part of the core.

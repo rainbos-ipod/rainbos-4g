@@ -1,6 +1,6 @@
 /* The playing list's order caches, trimmed (ticket 0095). build.py's NOW_PLAYING_FIXES branch from the first
  * instruction of three of Apple's list functions to the routines here. The findings and the research stub they come
- * from are in the installer repository's docs/research/now-playing-list-memory.md (ticket 0056).
+ * from are in docs/research/now-playing-list-memory.md (ticket 0056).
  *
  * A list caches, for each order o, its tracks in that order at +0x264[o], built by 0x3a768, and (entry, position)
  * pairs sorted by entry at +0x300[o], for 0x7205c; its entries, groups too, at +0x12c[o], and their pairs at

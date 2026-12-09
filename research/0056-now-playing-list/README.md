@@ -1,7 +1,7 @@
 # 0056 Now Playing list stub
 
 The research stub and runs behind
-[where the Now Playing list's bytes go](../../../rainbow-ipod-installer/docs/research/now-playing-list-memory.md),
+[where the Now Playing list's bytes go](../../docs/research/now-playing-list-memory.md),
 ticket 0056. The stub replaces three of Apple's list functions so the playing list keeps one order cache instead of
 five, and the runs measure what that saves and check that playback, shuffle and up next still behave. It is not
 part of the core.

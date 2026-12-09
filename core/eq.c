@@ -1,4 +1,4 @@
-/* The EQ pre-cut, ticket 0069 in the installer repository.
+/* The EQ pre-cut, ticket 0069.
  *
  * Apple's EQ scales each 16-bit sample up by 2^9, runs it through up to five Q24 biquads and clamps it back to 16
  * bits at IRAM 0x40000598 with no pre-cut, so a preset that boosts clips any loud content at its boost. R & B

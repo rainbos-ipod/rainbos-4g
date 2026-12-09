@@ -1,8 +1,8 @@
 # 0142 lyrics
 
-The runs behind [ticket 0142](../../../rainbow-ipod-installer/issues/features/0142-lyrics-on-now-playing-in-the-emulator.md):
+The runs behind ticket 0142:
 how Now Playing steps on Select, how the podcast show notes take their lines, and where the Lyrics extension
-([extensions/lyrics](../../extensions/lyrics/)) joins in. Nothing here is part of the build. Runs, disks and
+([extensions/lyrics](../../../rainbos-extensions/lyrics/)) joins in. Nothing here is part of the build. Runs, disks and
 screenshots go in `work/` and `runs/`, which git ignores.
 
 | File | What it is |

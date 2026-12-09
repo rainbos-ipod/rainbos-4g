@@ -1,6 +1,6 @@
 # 0049: what stands between two tracks
 
-Stubs and runs behind [the gapless findings](../../../rainbow-ipod-installer/docs/research/gapless-between-tracks.md).
+Stubs and runs behind [the gapless findings](../../docs/research/gapless-between-tracks.md).
 Nothing here holds Apple bytes: the scripts read the stock image from `~/ipod-research` at run time, the stub is
 our own code, and the test audio is generated.
 

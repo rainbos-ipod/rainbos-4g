@@ -1,6 +1,6 @@
 # 0140 podcasts
 
-The runs behind [ticket 0140](../../../rainbow-ipod-installer/issues/features/0140-testlib-podcasts-as-itunes-writes-them.md):
+The runs behind ticket 0140:
 what iTunes writes on an episode that testlib did not, and the 3.1.1 test that chooses the podcast Now Playing.
 Nothing here is part of the core. Images, runs and screenshots stay here and git ignores them.
 

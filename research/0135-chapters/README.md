@@ -1,8 +1,8 @@
 # 0135 chapters
 
-The runs behind [ticket 0135](../../../rainbow-ipod-installer/issues/features/0135-how-3-1-1-holds-a-podcast-s-database-chapters.md),
+The runs behind ticket 0135,
 the database chapter object, in
-[podcasts on 3.1.1](../../../rainbow-ipod-installer/docs/research/podcasts-on-3-1-1.md#the-database-chapter-object-ticket-0135).
+[podcasts on 3.1.1](../../docs/research/podcasts-on-3-1-1.md#the-database-chapter-object-ticket-0135).
 Nothing here is part of the core. Images, runs and screenshots stay here and git ignores the images.
 
 | File | What it is |

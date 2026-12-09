@@ -63,7 +63,7 @@ def build():
     run("clang", "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-ffreestanding", "-fno-builtin", "-O2",
         "-fno-pic", "-c", HERE / "trim.c", "-o", OUT / "trim.o")
     (OUT / "syms.json").write_text("{}")
-    run(sys.executable, REPO / "tools/armv4t-spike/minilink.py", "--base", "0x380000", "--syms", OUT / "syms.json",
+    run(sys.executable, REPO / "research/minilink.py", "--base", "0x380000", "--syms", OUT / "syms.json",
         "--out", OUT / "trim", OUT / "trim.o")
     return {k: int(v, 16) for k, v in json.loads((OUT / "trim.symbols.json").read_text()).items()}
 

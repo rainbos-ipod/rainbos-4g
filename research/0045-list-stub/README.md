@@ -1,7 +1,7 @@
 # 0045 list stub
 
 The research stub behind
-[the list-screen findings](../../../rainbow-ipod-installer/docs/research/apple-list-screens.md), ticket 0045. It
+[the list-screen findings](../../docs/research/apple-list-screens.md), ticket 0045. It
 opens a four-row extension list on Apple's list screen `0x2610`, marks the chosen row, and leaves the mode on Menu.
 It is not part of the core.
 
@@ -25,7 +25,7 @@ stock 3.1.1 image and a testlib disk image. The defaults are `~/ipod-research/4g
     --do shot:$PWD/out/chosen.png --do peek:0x10381000:8
 ```
 
-`run.sh` links the stub at `0x380000` with the ARMv4T spike's `minilink.py`, then, at step 0, loads it at
+`run.sh` links the stub at `0x380000` with [`minilink.py`](../minilink.py), then, at step 0, loads it at
 `0x10380000` and changes four words: the not-found exit at `0x94b7c`, the browse vtable words at `0x262e4` and
 `0x262fc`, and the Composers action word at `0x1b1b9c`. It boots and highlights Music, Composers; the extra
 arguments continue from there. The peek prints the debug block: magic, mode, the two controllers' C pointers, the

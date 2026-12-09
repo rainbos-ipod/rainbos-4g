@@ -1,6 +1,6 @@
 # 0068 Hold Menu stub
 
-The research stub behind [the Hold Menu findings](../../../rainbow-ipod-installer/docs/research/hold-menu.md),
+The research stub behind [the Hold Menu findings](../../docs/research/hold-menu.md),
 ticket 0068. It is an extension with no hooks: its `rainbos_init` rewrites the four words of script 2120's code
 through the core's `patch_word`, so that holding Menu for about a second goes to the main menu instead of toggling
 the backlight. It is not part of the core and not the shipped extension; ticket 0081 builds that.

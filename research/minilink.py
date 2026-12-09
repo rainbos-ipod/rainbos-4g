@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hand-rolled absolute linker for ARMv4T hook code (spike for ticket 0009).
+"""Hand-rolled absolute linker for ARMv4T hook code, which the early research stubs link with.
 
 Places the SHF_ALLOC sections of one or more ELF32 ARM relocatables at a fixed
 absolute address and applies relocations. Emits a flat blob (what gets written

@@ -1,6 +1,6 @@
 # 0048: the audio path, and where EQ clips
 
-Stubs and runs behind [the audio path findings](../../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md).
+Stubs and runs behind [the audio path findings](../../docs/research/audio-path-and-eq.md).
 Nothing here holds Apple bytes: the scripts read the stock image from `~/ipod-research` at run time, and the test
 audio is generated.
 
