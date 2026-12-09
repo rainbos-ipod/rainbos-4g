@@ -3,7 +3,7 @@
 > **Findings only.** Measured read-only, and true whatever the firmware effort turns out to be.
 > Nothing in this file is a design decision. The firmware decisions built on it are in
 > [the RainbOS 4G firmware spec](../specs/rainbos-4g-firmware.md).
-> Installer decisions live in [architecture-installer.md](../../../rainbow-ipod-installer/docs/architecture-installer.md).
+> Installer decisions live in [architecture-installer.md](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/architecture-installer.md).
 The database on the attached 4G mono, read directly. 2026-11-27, read-only file access.
 `iPod_Control/iTunes/iTunesDB`, 10,630,965 bytes, SHA-256 `1b764796…`, 5,500 track records. The library is
 written by ZenPod (`iTunesDB.zenpod-backup`, `iPod_Control/iOpenPod`), not iTunes.

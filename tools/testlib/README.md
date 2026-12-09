@@ -1,7 +1,7 @@
 # testlib
 
 Builds raw iPod 4G disk images that hold a synthetic music library of any size, for stock RetailOS 3.1.1 in
-[rainbow-emu](../../../rainbow-emu) and on the player through a card reader.
+[rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu) and on the player through a card reader.
 
 Everything in an image is generated: the partition table, the FAT32 volume, the iTunesDB and the audio. No Apple
 bytes go in or come out, and the same options always produce the same bytes.

@@ -3,7 +3,7 @@
 > **Findings only.** Measured read-only, and true whatever the firmware effort turns out to be.
 > Nothing in this file is a design decision. The firmware decisions built on it are in
 > [the RainbOS 4G firmware spec](../specs/rainbos-4g-firmware.md).
-> Installer decisions live in [architecture-installer.md](../../../rainbow-ipod-installer/docs/architecture-installer.md).
+> Installer decisions live in [architecture-installer.md](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/architecture-installer.md).
 Ticket: 0005.
 Session 2026-11-27, read-only; device dump vs stock `Firmware-4.3.1.1`/`-4.3.1`; capstone ARMv4 + literal scans.
 

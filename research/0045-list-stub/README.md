@@ -16,7 +16,7 @@ ignores. The stub contains no Apple bytes; the image is read from your own copy 
 
 ## Build and run
 
-Needs Apple clang, `python3`, [`rainbow-emu`](../../../rainbow-emu) built with `cargo build --release --examples`, the
+Needs Apple clang, `python3`, [`rainbow-emu`](https://github.com/rainbos-ipod/rainbow-emu) built with `cargo build --release --examples`, the
 stock 3.1.1 image and a testlib disk image. The defaults are `~/ipod-research/4g-mono/stock/Firmware-4.3.1.1` and
 `tools/testlib/runs/e1.img`; override with `FIRMWARE`, `DISK` and `EMU`.
 

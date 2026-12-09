@@ -224,7 +224,7 @@ versions:
 | None | a built-in placeholder, "art not made yet" | the stock layout |
 
 A version 1 file therefore keeps working until the installer writes the file again. The placeholder's design is in
-[the extension's README](../../../rainbos-extensions/album-art/README.md). Entries grow by one per album without
+[the extension's README](https://github.com/rainbos-ipod/rainbos-extensions/blob/main/album-art/README.md). Entries grow by one per album without
 art, 12 bytes each.
 
 ## Amended 2026-12-06: decoding on the player, on demand

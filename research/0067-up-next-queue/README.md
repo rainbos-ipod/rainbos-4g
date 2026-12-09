@@ -16,7 +16,7 @@ which git ignores. The stub contains no Apple bytes; the image is read from your
 
 ## Build and run
 
-Needs Apple clang, `python3`, [`rainbow-emu`](../../../rainbow-emu)'s `break_log` with its `hold` step, built with
+Needs Apple clang, `python3`, [`rainbow-emu`](https://github.com/rainbos-ipod/rainbow-emu)'s `break_log` with its `hold` step, built with
 `cargo build --release --examples`, the stock 3.1.1 image and `tools/testlib/runs/books.img`
 (`testlib --tracks 100 --audio --audiobooks`). The defaults are `~/ipod-research/4g-mono/stock/Firmware-4.3.1.1`,
 that image and `~/code/rainbow-emu/target/release/examples/break_log`; override with `FIRMWARE`, `DISK` and

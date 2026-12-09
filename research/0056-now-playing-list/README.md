@@ -19,7 +19,7 @@ Nothing built is committed: the scripts write the objects, linked blobs, librari
 
 Needs Apple clang, `python3`, `tools/testlib` built, the stock 3.1.1 image at
 `~/ipod-research/4g-mono/stock/Firmware-4.3.1.1` (or `FIRMWARE`), and `break_log` from
-[`rainbow-emu`](../../../rainbow-emu) built with `cargo build --release --examples`. The default path is a build of
+[`rainbow-emu`](https://github.com/rainbos-ipod/rainbow-emu) built with `cargo build --release --examples`. The default path is a build of
 commit `2f01682` at `~/ipod-research/0056/emu-2f01682`; set `BREAK_LOG` for another. `break_log` at `e03179f`
 fails the last check of 0067's run on stock, so prefer `2f01682`.
 

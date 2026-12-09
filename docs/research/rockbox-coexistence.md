@@ -3,7 +3,7 @@
 > **Findings only.** Measured read-only, and true whatever the firmware effort turns out to be.
 > Nothing in this file is a design decision. The firmware decisions built on it are in
 > [the RainbOS 4G firmware spec](../specs/rainbos-4g-firmware.md).
-> Installer decisions live in [architecture-installer.md](../../../rainbow-ipod-installer/docs/architecture-installer.md).
+> Installer decisions live in [architecture-installer.md](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/architecture-installer.md).
 Ticket: 0008.
 Read-only. Evidence: the dump; `ipodpatcher.c`; `download.rockbox.org/bootloader/ipod/`;
 `iPod5.5Firm`.
@@ -58,7 +58,7 @@ backup), refuse to **write** until one-touch consent to remove it — after a ve
 which already holds Rockbox and reverses the removal (0006). *This removes your Rockbox boot loader; reinstall
 it with Rockbox Utility or restore the backup.* Read, backup, verify and restore keep working on loader'd
 devices. Ruled in [ticket 0008
-and carried into [architecture-installer.md](../../../rainbow-ipod-installer/docs/architecture-installer.md); everything below this heading is
+and carried into [architecture-installer.md](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/architecture-installer.md); everything below this heading is
 mechanism detail, and beyond the consent gate nothing there is adopted.
 
 ## Detection, as adopted

@@ -22,9 +22,9 @@ was studied and its approaches reimplemented, not copied. Both are GPL-3.0, so c
 - **Four repositories**, each GPL-3.0:
   - `rainbos-4g`, this one: the firmware core, the SDK, testlib, the release tooling, research notes, specs and
     developer docs.
-  - [`rainbos-extensions`](../rainbos-extensions): the project's extensions and the catalog the app reads.
-  - [`rainbow-ipod-installer`](../rainbow-ipod-installer): the Mac app that installs RainbOS.
-  - [`rainbow-emu`](../rainbow-emu): the iPod 4G emulator the tests run in, development tooling for this repository.
+  - [`rainbos-extensions`](https://github.com/rainbos-ipod/rainbos-extensions): the project's extensions and the catalog the app reads.
+  - [`rainbow-ipod-installer`](https://github.com/rainbos-ipod/rainbow-ipod-installer): the Mac app that installs RainbOS.
+  - [`rainbow-emu`](https://github.com/rainbos-ipod/rainbow-emu): the iPod 4G emulator the tests run in, development tooling for this repository.
 - **Firmware releases** are published on this repository's GitHub Releases from a `vX.Y.Z` tag, each with a
   manifest the app reads first; see [Firmware releases](#firmware-releases).
 - **Extensions** are released one by one in the extensions repository and listed in its catalog.
@@ -55,8 +55,8 @@ python3 core/build_ext.py --stock Firmware-4.3.1.1 --out build/ext extensions/he
 
 ## Using it
 
-Install RainbOS with the [installer app](../rainbow-ipod-installer), which keeps a backup of the iPod's firmware
-and can put it back. To try it without an iPod, boot it in [rainbow-emu](../rainbow-emu); the tests below do.
+Install RainbOS with the [installer app](https://github.com/rainbos-ipod/rainbow-ipod-installer), which keeps a backup of the iPod's firmware
+and can put it back. To try it without an iPod, boot it in [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu); the tests below do.
 
 ## Contents
 
@@ -98,7 +98,7 @@ and can put it back. To try it without an iPod, boot it in [rainbow-emu](../rain
 
 ## Running the tests
 
-The end-to-end tests boot the firmware in [rainbow-emu](../rainbow-emu), which is its own repository: clone it
+The end-to-end tests boot the firmware in [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu), which is its own repository: clone it
 and build it with `cargo build --release`. Some research stubs also use its examples, built with
 `cargo build --release --examples`. The tests also need Apple's `Firmware-4.3.1.1`, which is never in this
 repository, a build of the installer's `rainbow-installer` command line, and testlib, built with

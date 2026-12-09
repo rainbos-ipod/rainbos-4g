@@ -3,7 +3,7 @@
 > **Findings only.** Measured read-only, and true whatever the firmware effort turns out to be.
 > Nothing in this file is a design decision. The firmware decisions built on it are in
 > [the RainbOS 4G firmware spec](../specs/rainbos-4g-firmware.md).
-> Installer decisions live in [architecture-installer.md](../../../rainbow-ipod-installer/docs/architecture-installer.md).
+> Installer decisions live in [architecture-installer.md](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/architecture-installer.md).
 Device: iPod 4th generation mono, Click Wheel, FireWire era, connected by USB-C 30-pin cable, mounted as
 `PLAYLIST`. `diskutil` reports 249.7 GB and `SysInfo` reports `HddFirmwareRev: iFlash85` — the storage is an
 **iFlash SD-card adapter**, not a 2004 microdrive, so write behaviour, flush semantics and failure modes here

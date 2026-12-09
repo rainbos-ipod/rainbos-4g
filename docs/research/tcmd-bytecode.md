@@ -278,7 +278,7 @@ tell which menu item ran it, so it suits replacing a behaviour, not adding an it
 
 ### Option 6: copy the item, hook the menu's activate method, hook the browse natives
 
-This is how [iPodFirm](https://github.com/TheFauxDreamer/iPod5.5Firm) (`43eda56`; see also [the backend prior-art note](../../../rainbow-ipod-installer/docs/prior-art-ipod55firm-backend.md)) does Album Artists on the iPod Video's RetailOS 1.3 (its
+This is how [iPodFirm](https://github.com/TheFauxDreamer/iPod5.5Firm) (`43eda56`; see also [the backend prior-art note](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/prior-art-ipod55firm-backend.md)) does Album Artists on the iPod Video's RetailOS 1.3 (its
 `patches/album-artists/album_artists.c` and `re/album-artist.md`), which also runs menus through a script engine.
 It writes no bytecode:
 

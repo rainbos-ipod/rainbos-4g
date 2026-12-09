@@ -2,7 +2,7 @@
 
 The runs behind ticket 0142:
 how Now Playing steps on Select, how the podcast show notes take their lines, and where the Lyrics extension
-([extensions/lyrics](../../../rainbos-extensions/lyrics/)) joins in. Nothing here is part of the build. Runs, disks and
+([extensions/lyrics](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/lyrics)) joins in. Nothing here is part of the build. Runs, disks and
 screenshots go in `work/` and `runs/`, which git ignores.
 
 | File | What it is |

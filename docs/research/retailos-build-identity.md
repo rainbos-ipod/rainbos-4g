@@ -3,7 +3,7 @@
 > **Findings only.** Measured read-only, and true whatever the firmware effort turns out to be.
 > Nothing in this file is a design decision. The firmware decisions built on it are in
 > [the RainbOS 4G firmware spec](../specs/rainbos-4g-firmware.md).
-> Installer decisions live in [architecture-installer.md](../../../rainbow-ipod-installer/docs/architecture-installer.md).
+> Installer decisions live in [architecture-installer.md](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/architecture-installer.md).
 Ticket: 0004.
 Evidence session, 2026-11-26. Device dump `~/ipod-research/4g-mono/firmware_partition.bin`
 (41,094,144 bytes). Stock reference `~/ipod-research/4g-mono/stock/Firmware-4.3.1.1` — **outside the
@@ -167,7 +167,7 @@ also found that the running firmware never writes the bytes after a stock `aupd`
    The drift is **non-uniform** (0 … `+0x12B0`), so no single shift maps one build onto another.
    There is no such thing as "PP5020 offsets". This is survivable only because the installer patches a
    stock binary it can identify and never patches whatever the player holds, and because exactly one build
-   per model is supported: see [Installer architecture](../../../rainbow-ipod-installer/docs/architecture-installer.md).
+   per model is supported: see [Installer architecture](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/architecture-installer.md).
 
 **Cheapest proof, in order.** (1) Read `iPod_Control/Device/SysInfo` off the mounted volume and compare
 `BuildID` to the IPSW manifest's `0x03118000` — one plain file read, and the build is named. (2) If the

@@ -39,7 +39,7 @@ long audiobooks, and shows a crash screen. The core does twelve things.
   place, in `SHUFFLE_FIXES` in `build.py`. Bug 3: the album shuffle's inner loop, 14 words at `0x4b884`, picked
   each song's swap partner from the start of the whole list instead of from the album, so in the mode that
   shuffles songs within albums some songs played twice and others never; Settings in 3.1.1 can't reach that mode,
-  but [Album Mix](../../rainbos-extensions/album-mix/) can. Bug 2: the random index, 7 words at `0xa6e34`, kept the timer's
+  but [Album Mix](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/album-mix) can. Bug 2: the random index, 7 words at `0xa6e34`, kept the timer's
   seed as it read it, and a seed of 0, `0x7fffffff` or `0x80000001` stopped the generator on an index one past the
   end; the seed now becomes 1 to `0x40000000` and the state marks itself seeded. Shuffle Songs and Albums play as
   on stock. The findings are in
@@ -129,7 +129,7 @@ and without Menu and Play held from reset, the bad-site disk, and the plain disk
 of those runs opens Settings, About and saves the screen. A sixth run boots a disk holding hello and the
 [`research/0035-menu-function`](../research/0035-menu-function/) extension, chooses Music, Composers three times
 and runs on through two more ticks; a seventh boots the disk that run saved, as a missed try at disk mode would.
-An eighth boots a disk holding hello and [Album Artists](../../rainbos-extensions/album-artists/), which each add an item to
+An eighth boots a disk holding hello and [Album Artists](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/album-artists), which each add an item to
 Music, goes to the end of Music and chooses hello's item; the test checks the core's log line for the menu, the
 screen against a hash recorded from a run checked by eye, and hello's line for the choice. A ninth does the same
 with French chosen. A tenth boots a disk holding [`research/0046-setting-item`](../research/0046-setting-item/),
@@ -386,7 +386,7 @@ extension, in load order, gives its file, its ID, its image, its `.bss`, the tra
 hooks, 52 bytes a hook, and the loader's block, which holds all three, with the block's address. `where=cache` says
 the block was taken before Apple's read-ahead cache took its 256 KiB blocks, so it comes out of the cache's share
 of the heap: the cache gets a block fewer, or the same count with less left over (see
-[Album Art's costs](../../rainbos-extensions/album-art/README.md#what-it-costs)). `where=heap` would say it was taken after.
+[Album Art's costs](https://github.com/rainbos-ipod/rainbos-extensions/blob/main/album-art/README.md#what-it-costs)). `where=heap` would say it was taken after.
 The loader places nothing in fast RAM.
 
 Each sample adds `rainbos_heap`, the heap RainbOS holds: the core's counted blocks, every extension's block, and
@@ -473,7 +473,7 @@ SDRAM; it takes no fast RAM but the record's.
 An extension is a folder with `extension.json` and C sources, such as [`extensions/hello`](../extensions/hello/),
 which shows "Hello" as the version on the About screen in place of the core's text. hello stays in this repository
 for the core's own tests; the project's other extensions live in
-[rainbos-extensions](../../rainbos-extensions/), which builds them with this `build_ext.py`. It includes [`sdk/rainbos.h`](../sdk/rainbos.h), the
+[rainbos-extensions](https://github.com/rainbos-ipod/rainbos-extensions), which builds them with this `build_ext.py`. It includes [`sdk/rainbos.h`](../sdk/rainbos.h), the
 API, and calls Apple's functions by the names in [`sdk/apple.ld`](../sdk/apple.ld), the symbol file, which holds
 names and addresses only.
 
@@ -596,7 +596,7 @@ their size words. Up to 32, published as the strings are.
 
 Apple reads most `View` resources once, when boot builds every screen, which is after the parse driver where
 extensions load (in rainbow-emu boot's first `View` lookup comes 6.7 M steps after it), so a replacement
-made in `rainbos_init` is in place for them. [Long Names](../../rainbos-extensions/long-names/) gives seven music lists a
+made in `rainbos_init` is in place for them. [Long Names](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/long-names) gives seven music lists a
 highlighted-row template this way.
 
 ### Audio stages
@@ -611,8 +611,8 @@ so that one keeping a history of the signal, as Crossfeed's delay and low-pass d
 the slot passes untouched, so the output is stock's, at the cost of the call. Up to 8 stages.
 
 `rainbos.h` names the project's places in the order: `RAINBOS_AUDIO_MONO`, 50, for
-[Mono Audio](../../rainbos-extensions/mono-audio/), and `RAINBOS_AUDIO_CROSSFEED`, 60, for
-[Crossfeed](../../rainbos-extensions/crossfeed/). What changes the sound, an EQ, goes before Mono Audio; what spreads it between
+[Mono Audio](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/mono-audio), and `RAINBOS_AUDIO_CROSSFEED`, 60, for
+[Crossfeed](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/crossfeed). What changes the sound, an EQ, goes before Mono Audio; what spreads it between
 the ears goes after, and Mono Audio, when on, ends the chain, since Crossfeed on one signal in both ears only blurs
 it. Before ticket 0107 Crossfeed hooked the site itself, and a second extension there was refused as `taken`; now an
 extension that hooks it is refused as `taken` by the core.
@@ -626,7 +626,7 @@ the player there until the cable comes out. The core holds `0xbb804` (`mov r4, r
 calls every function extensions gave `on_unmount(fn)`, from `rainbos_init`, in the order they gave them, which is
 load order; each closes what its extension holds open and opens it again later if it needs it, since the computer may
 change it. Up to 16. The core keeps no file open between events and writes nothing on external power, so it has
-nothing of its own to close. [Album Art](../../rainbos-extensions/album-art/) closes `covers.bin` there; before ticket 0125 it
+nothing of its own to close. [Album Art](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/album-art) closes `covers.bin` there; before ticket 0125 it
 hooked the site itself, and now an extension that hooks it is refused as `taken` by the core.
 `core/test_usb.py` boots [`research/0125-unmount-notice`](../research/0125-unmount-notice/)'s two extensions, which
 each keep a file open, with and without the call.
@@ -693,12 +693,12 @@ it then points `r0` at a zeroed stand-in manager, whose On-The-Go at `+0x48` is 
 When none applies, Apple's add runs as stock. `choose` closes Options or opens a list over it itself; a nonzero
 return makes its row read Unavailable until Options closes. While a `choose` runs, the hook lets Apple's add through,
 so an option can call `apple_hold_add` for Apple's own add. Up to 8 options; the project's orders are
-`RAINBOS_OPTION_UP_NEXT` 10 ([Up Next](../../rainbos-extensions/up-next/)) and `RAINBOS_OPTION_CHAPTERS` 40
-([Chapters](../../rainbos-extensions/chapters/)). Before API 1.8 Up Next hooked
+`RAINBOS_OPTION_UP_NEXT` 10 ([Up Next](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/up-next)) and `RAINBOS_OPTION_CHAPTERS` 40
+([Chapters](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/chapters)). Before API 1.8 Up Next hooked
 `0xb1cd4` itself as `site_hold_add`; `apple.ld` no longer names the site, and a copy of an older Up Next that hooks
 it is refused as `differs`, since the core's `b` is there.
 
-[Custom EQ](../../rainbos-extensions/custom-eq/) and [Up Next](../../rainbos-extensions/up-next/) use it, and Up Next's test opens both of
+[Custom EQ](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/custom-eq) and [Up Next](https://github.com/rainbos-ipod/rainbos-extensions/tree/main/up-next) use it, and Up Next's test opens both of
 their lists in one run. [`research/0053-nested-list`](../research/0053-nested-list/) opens three levels from Music
 and from a hold on an artist. [`test_list_keys.py`](test_list_keys.py) checks, with the probe extension in
 [`list-keys-probe`](list-keys-probe/) logging the handler Apple's key dispatcher runs, that Select, Menu and
