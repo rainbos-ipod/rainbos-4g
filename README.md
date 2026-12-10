@@ -1,25 +1,16 @@
 # RainbOS 4G
 
-RainbOS is patched-stock firmware for the iPod 4th generation with a monochrome screen (the 4G mono). It keeps
-Apple's last firmware for that iPod, RetailOS 3.1.1 (firmware 4.3.1.1), with its interface, sync and playback, and
-adds to it: a small core written into Apple's image fixes bugs and loads extensions, and the features are extensions,
-files on the iPod's data volume that a person picks in the installer app. Holding Menu and Play while the iPod starts
-skips every extension.
+RainbOS is patched firmware for the iPod 4th generation with a monochrome screen (the 4G mono). It keeps Apple's
+last firmware for that iPod, RetailOS 3.1.1, and adds a small core that fixes bugs and loads extensions. Each feature
+is an extension, a file on the iPod that you pick in the installer app. Hold Menu and Play while the iPod starts to
+skip every extension.
 
-This repository holds the firmware: the core, the extension SDK, the smallest example extension, the release
-tooling, the test tooling, and the research notes, specs and developer docs behind them.
-
-## How RainbOS differs from RepriseOS
-
-[RepriseOS](https://github.com/RepriseOS) does the same thing for the iPod Classic (6G, 6.5G and 7G): it patches
-Apple's stock firmware and adds features as extensions, with an installer app that fetches firmware releases and an
-extensions catalog. RainbOS follows that workflow and repository layout for a different iPod: the 4G mono, on
-Apple's RetailOS 3.1.1. The two share no firmware code, because the hardware and Apple's firmware differ; RepriseOS
-was studied and its approaches reimplemented, not copied. Both are GPL-3.0, so code can move between them.
+This repository holds the core, the extension SDK, a minimal example extension, the release and test tooling, and
+the research notes and specs behind them.
 
 ## Distribution
 
-- **Four repositories**, each GPL-3.0:
+- **Four repositories**:
   - `rainbos-4g`, this one: the firmware core, the SDK, testlib, the release tooling, research notes, specs and
     developer docs.
   - [`rainbos-extensions`](https://github.com/rainbos-ipod/rainbos-extensions): the project's extensions and the catalog the app reads.
@@ -163,7 +154,11 @@ The release names the oldest app that can install it; the app releases separatel
 the extensions catalog, so a firmware release bundles none. [docs/release-manifest.md](docs/release-manifest.md)
 documents the manifest for the app and how to run each of the workflow's steps on a Mac.
 
+## Thanks
+
+RainbOS is inspired by [RepriseOS](https://github.com/RepriseOS), which brings patched firmware and extensions to the
+iPod Classic 6th generation. We wanted the same for the 4th generation mono. Thanks to the RepriseOS developers.
+
 ## Licence
 
-RainbOS is free software under the GNU General Public License, version 3 only; see [LICENSE](LICENSE). Extensions
-built with the SDK are GPL-3.0 too, as RepriseOS's are.
+GPL-3.0. See [LICENSE](LICENSE).

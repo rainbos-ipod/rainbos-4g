@@ -16,9 +16,7 @@ share their own do so at their own risk. If the project ever distributes a set o
 own curation and nothing more.
 
 RepriseOS, on the iPod Classic, is the model for the workflow: selectable features, extensions that install
-without a reflash, writes that state what they expect to find. Its approaches are reimplemented where they are the
-best way to do something, and its code is not copied. Neither RepriseOS nor iPodFirm is a base: their addresses
-belong to other firmware, and nothing here is built on their code.
+without a reflash, writes that state what they expect to find.
 
 ## Shape: a thin core and extensions
 
@@ -214,6 +212,5 @@ carries album artist on every track and the firmware discards it.
   ticket 0033, in
   [where the heap goes](../research/heap-at-run-time.md): the music read-ahead cache takes all but about 2 MiB after
   the import. The development player's numbers are still to come.
-- **Licence.** Deferred until something has flashed a player.
 - **Whether a boot choice between Apple's firmware, RainbOS and Rockbox belongs anywhere.** Carried forward from
   the first map and still unclaimed.
