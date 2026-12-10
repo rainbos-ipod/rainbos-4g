@@ -12,13 +12,10 @@ saves a copy of your iPod's software first and can put it back at any time.
 
 ## Fixed in every install
 
-- **EQ that doesn't distort.** Apple's EQ presets boost without lowering the level first, so loud music clips. R & B
-  adds 7.4 dB near 100 Hz. RainbOS lowers each preset's level by its peak boost.
-- **A lighter EQ.** The EQ gives the same sound with about a third fewer processor instructions.
-- **Long audiobooks.** Books too long for Apple's player now open. The position and bookmark no longer drift early,
-  which put a book 40 seconds behind at 25 hours 40 minutes. A book can list 1,024 chapters instead of 127.
-- **Shuffle on big libraries.** Shuffle Songs plays libraries of 28,000 songs, where Apple's software stalls on the
-  first song. Shuffle also no longer gets stuck on a rare bad random seed.
+- **Fixed EQ.** Apple's EQ presets were famous for clipping and bad sound. Fixed the bug that caused audio clipping.
+- **Improved EQ processing.** Improvements to the EQ processing algorithm gives the same sound with less memory and cpu.
+- **Long audiobooks.** Books too long for Apple's player now open. The position no longer drifts. A book can list 1,024 chapters.
+- **Shuffle on big libraries.** Shuffle can play libraries up to 28,000 songs.
 - **WAV files play to the end.** Apple's player cut the last 26 milliseconds of every WAV track.
 - **Safe start.** Hold Menu and Play while the iPod starts to run RainbOS with no features. About then reads RainbOS
   safe.
