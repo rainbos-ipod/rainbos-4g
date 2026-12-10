@@ -10,7 +10,7 @@ HOME = Path.home()
 STOCK = Path(os.environ.get("RAINBOW_STOCK", HOME / "ipod-research/4g-mono/stock/Firmware-4.3.1.1"))
 EMU = Path(os.environ.get("RAINBOW_EMU", REPO.parent / "rainbow-emu/target/release/rainbow-emu"))
 INSTALLER = Path(os.environ.get(
-    "RAINBOW_INSTALLER", HOME / "code/rainbow-ipod-installer/src-tauri/target/release/rainbow-installer"))
+    "RAINBOW_INSTALLER", HOME / "code/rainbos-ipod-installer/src-tauri/target/release/rainbow-installer"))
 TESTLIB = REPO / "tools/testlib/target/release/testlib"
 # The extensions repository, rainbos-extensions, by default checked out beside this one. hello stays here.
 EXTENSIONS = Path(os.environ.get("RAINBOS_EXTENSIONS", REPO.parent / "rainbos-extensions")).expanduser()

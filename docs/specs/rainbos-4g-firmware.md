@@ -1,7 +1,7 @@
 # Firmware spec: RainbOS 4G
 
 Assembled 2026-12-02 from the grilling of ticket 0029. It is the firmware counterpart to
-[the installer spec](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/specs/4g-mono-installer.md), and like that one it lists at
+[the installer spec](https://github.com/rainbos-ipod/rainbos-ipod-installer/blob/main/docs/specs/4g-mono-installer.md), and like that one it lists at
 the end what it does not answer. The code lives in [this repository](../..).
 
 ## What RainbOS is
@@ -54,7 +54,7 @@ grow by therefore bounds the core only; extensions live in the heap.
 
 Every write, whether flashed or applied at run time, states what it expects to find at its address, and is
 refused when that is not what is there. The builder refuses a selected set whose writes overlap. Both rules are
-also in [the installer architecture](https://github.com/rainbos-ipod/rainbow-ipod-installer/blob/main/docs/architecture-installer.md).
+also in [the installer architecture](https://github.com/rainbos-ipod/rainbos-ipod-installer/blob/main/docs/architecture-installer.md).
 
 A write to Apple's initialised data, such as a default value or the bytecode opcode table, goes to that data's
 load image inside `osos`, at `0x32de04 + (address − 0x10390004)`, because start-up copies it to RAM from there;

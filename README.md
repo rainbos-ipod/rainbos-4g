@@ -23,7 +23,7 @@ was studied and its approaches reimplemented, not copied. Both are GPL-3.0, so c
   - `rainbos-4g`, this one: the firmware core, the SDK, testlib, the release tooling, research notes, specs and
     developer docs.
   - [`rainbos-extensions`](https://github.com/rainbos-ipod/rainbos-extensions): the project's extensions and the catalog the app reads.
-  - [`rainbow-ipod-installer`](https://github.com/rainbos-ipod/rainbow-ipod-installer): the Mac app that installs RainbOS.
+  - [`rainbos-ipod-installer`](https://github.com/rainbos-ipod/rainbos-ipod-installer): the Mac app that installs RainbOS.
   - [`rainbow-emu`](https://github.com/rainbos-ipod/rainbow-emu): the iPod 4G emulator the tests run in, development tooling for this repository.
 - **Firmware releases** are published on this repository's GitHub Releases from a `vX.Y.Z` tag, each with a
   manifest the app reads first; see [Firmware releases](#firmware-releases).
@@ -55,7 +55,7 @@ python3 core/build_ext.py --stock Firmware-4.3.1.1 --out build/ext extensions/he
 
 ## Using it
 
-Install RainbOS with the [installer app](https://github.com/rainbos-ipod/rainbow-ipod-installer), which keeps a backup of the iPod's firmware
+Install RainbOS with the [installer app](https://github.com/rainbos-ipod/rainbos-ipod-installer), which keeps a backup of the iPod's firmware
 and can put it back. To try it without an iPod, boot it in [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu); the tests below do.
 
 ## Contents
@@ -109,7 +109,7 @@ overrides each default:
 |---|---|
 | `RAINBOW_EMU` | `rainbow-emu/target/release/rainbow-emu` in a checkout beside this repository |
 | `RAINBOW_STOCK` | `~/ipod-research/4g-mono/stock/Firmware-4.3.1.1` |
-| `RAINBOW_INSTALLER` | `~/code/rainbow-ipod-installer/src-tauri/target/release/rainbow-installer` |
+| `RAINBOW_INSTALLER` | `~/code/rainbos-ipod-installer/src-tauri/target/release/rainbow-installer` |
 
 ```sh
 python3 core/test_e2e.py          # the core and extensions booted end to end
