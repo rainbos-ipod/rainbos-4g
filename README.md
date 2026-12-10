@@ -60,12 +60,6 @@ the research notes and specs behind them. The extensions live in
 [rainbos-ipod-installer](https://github.com/rainbos-ipod/rainbos-ipod-installer). The tests run in
 [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu).
 
-## No Apple firmware in this repository
-
-No stock image, no dump of a player, no image built from one. They are Apple's copyrighted work, and a dump also
-holds one person's data. The `.gitignore` blocks the obvious patterns; read what you are about to commit. A built
-release holds the one Apple instruction each hook displaces, 4 bytes a hook, beside the project's code.
-
 ## Building
 
 The core and extensions are C and assembly built with Apple's clang for ARM7TDMI (`--target=arm-none-eabi`), with
