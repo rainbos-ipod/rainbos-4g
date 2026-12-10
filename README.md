@@ -1,26 +1,64 @@
 # RainbOS 4G
 
-RainbOS is patched firmware for the iPod 4th generation with a monochrome screen (the 4G mono). It keeps Apple's
-last firmware for that iPod, RetailOS 3.1.1, and adds a small core that fixes bugs and loads extensions. Each feature
-is an extension, a file on the iPod that you pick in the installer app. Hold Menu and Play while the iPod starts to
-skip every extension.
+RainbOS is firmware for the iPod 4th generation with a black-and-white screen (the 4G mono). It keeps Apple's own
+software for that iPod, RetailOS 3.1.1, so the menus, syncing and playback you know stay the same. It fixes bugs
+Apple never fixed and lets you add the features you want, each one a file you can add or remove without rewriting
+the iPod's software again.
+
+## Install
+
+Use the [RainbOS iPod Installer](https://github.com/rainbos-ipod/rainbos-ipod-installer#install-rainbos) on a Mac. It
+saves a copy of your iPod's software first and can put it back at any time.
+
+## Fixed in every install
+
+- **EQ that doesn't distort.** Apple's EQ presets boost without lowering the level first, so loud music clips. R & B
+  adds 7.4 dB near 100 Hz. RainbOS lowers each preset's level by its peak boost.
+- **A lighter EQ.** The EQ gives the same sound with about a third fewer processor instructions.
+- **Long audiobooks.** Books too long for Apple's player now open. The position and bookmark no longer drift early,
+  which put a book 40 seconds behind at 25 hours 40 minutes. A book can list 1,024 chapters instead of 127.
+- **Shuffle on big libraries.** Shuffle Songs plays libraries of 28,000 songs, where Apple's software stalls on the
+  first song. Shuffle also no longer gets stuck on a rare bad random seed.
+- **WAV files play to the end.** Apple's player cut the last 26 milliseconds of every WAV track.
+- **Safe start.** Hold Menu and Play while the iPod starts to run RainbOS with no features. About then reads RainbOS
+  safe.
+- **A crash screen.** If a feature crashes, the iPod names it and leaves it out at the next start, instead of
+  restarting over and over.
+
+## Features you can add
+
+Tick these in the installer. Each one is a file on the iPod, so adding or removing one doesn't rewrite the iPod's
+software.
+
+| Feature | What it does |
+|---|---|
+| Album Art | Shows each album's cover beside the song on Now Playing. |
+| Album Artists | Browse by album artist, so compilations and guest spots stop cluttering Artists. |
+| Album Mix | With Shuffle set to Albums, plays the albums in a random order and shuffles each album's songs. |
+| Chapters | Hold Select on a podcast episode or audiobook to list its chapters and play from one. Now Playing shows the chapter, such as Ch 3 of 12. |
+| Crossfeed | Mixes a little of each channel into the other, so hard-panned stereo sounds natural on headphones. |
+| Custom EQ | Set five EQ bands yourself. |
+| Gapless Playback | Live albums and mixes play from one track into the next with no pause. |
+| Hold Menu for Home | Hold Menu on any screen to jump back to the main menu. |
+| Long Names | A name too long for the screen scrolls when you highlight it. |
+| Lyrics | Shows a song's lyrics on Now Playing, one Select after the rating. |
+| Mono Audio | Plays both channels in each ear, for hearing in one ear or sharing earbuds. |
+| Quick Scroll | Spin fast through a long list and a big letter shows where you are. |
+| Up Next | Hold Select on a song, album or artist to play it next or last, and see what plays next. |
+
+## Go back
+
+To put your iPod back as Apple made it, plug it in, open the app and choose Put back a saved copy. Your music
+stays. To start RainbOS without any features, for example if a feature misbehaves, hold Menu and Play while the
+iPod starts.
+
+# For developers
 
 This repository holds the core, the extension SDK, a minimal example extension, the release and test tooling, and
-the research notes and specs behind them.
-
-## Distribution
-
-- **Four repositories**:
-  - `rainbos-4g`, this one: the firmware core, the SDK, testlib, the release tooling, research notes, specs and
-    developer docs.
-  - [`rainbos-extensions`](https://github.com/rainbos-ipod/rainbos-extensions): the project's extensions and the catalog the app reads.
-  - [`rainbos-ipod-installer`](https://github.com/rainbos-ipod/rainbos-ipod-installer): the Mac app that installs RainbOS.
-  - [`rainbow-emu`](https://github.com/rainbos-ipod/rainbow-emu): the iPod 4G emulator the tests run in, development tooling for this repository.
-- **Firmware releases** are published on this repository's GitHub Releases from a `vX.Y.Z` tag, each with a
-  manifest the app reads first; see [Firmware releases](#firmware-releases).
-- **Extensions** are released one by one in the extensions repository and listed in its catalog.
-- **The app** downloads the newest firmware release and the extensions from the catalog, and installs both on the
-  iPod. It needs Apple's firmware file, which the person downloads from Apple; no release carries it.
+the research notes and specs behind them. The extensions live in
+[rainbos-extensions](https://github.com/rainbos-ipod/rainbos-extensions), and the installer app in
+[rainbos-ipod-installer](https://github.com/rainbos-ipod/rainbos-ipod-installer). The tests run in
+[rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu).
 
 ## No Apple firmware in this repository
 
@@ -43,11 +81,6 @@ python3 core/build_ext.py --stock Firmware-4.3.1.1 --out build/ext extensions/he
 ```
 
 `tools/release.py` writes the folder the installer reads; [Firmware releases](#firmware-releases) describes it.
-
-## Using it
-
-Install RainbOS with the [installer app](https://github.com/rainbos-ipod/rainbos-ipod-installer), which keeps a backup of the iPod's firmware
-and can put it back. To try it without an iPod, boot it in [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu); the tests below do.
 
 ## Contents
 
