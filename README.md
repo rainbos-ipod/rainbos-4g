@@ -29,7 +29,7 @@ software.
 
 | Feature | What it does |
 |---|---|
-| Album Art | Shows each album's cover beside the song on Now Playing. |
+| Album Art | Shows the album's cover beside the song on Now Playing. The installer makes small grey copies of your covers ahead of time, so songs start as quickly as before. See [how album art works](https://github.com/rainbos-ipod/rainbos-ipod-installer#album-art). |
 | Album Artists | Browse by album artist, so compilations and guest spots stop cluttering Artists. |
 | Album Mix | With Shuffle set to Albums, plays the albums in a random order and shuffles each album's songs. |
 | Chapters | Hold Select on a podcast episode or audiobook to list its chapters and play from one. Now Playing shows the chapter, such as Ch 3 of 12. |
