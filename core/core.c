@@ -59,12 +59,35 @@ extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displace
 #define BLOCK_SIZE_MASK 0x3ffffffcu
 
 /* The click wheel driver's held buttons, bits as in the wheel status: Select 1, Next 2, Previous 4, Play 8,
- * Menu 0x10. The wheel's interrupt sets them before the parse driver runs. */
+ * Menu 0x10. The wheel's interrupt 0x149638 sets them from the controller's packets, which come only when a button
+ * changes, so a button held steadily from the reset never reaches them (ticket 0169). */
 #define BUTTONS 0x10419c6c
 #define BUTTON_PLAY 0x08
 #define BUTTON_MENU 0x10
 /* Menu and Play: Menu+Select resets and Select+Play enters disk mode, so this collides with neither. */
 #define SAFE_BOOT_COMBO (BUTTON_MENU | BUTTON_PLAY)
+/* The click wheel controller, driven as Apple's 0x1556c4 sends a command and its interrupt 0x149638 takes a packet.
+ * +0: control, bit 31 sends +0x20, bits 29 and 30 re-arm it after a packet. +4: status, bit 31 busy sending, bit 26
+ * a packet waits at +0x40, and writing bits 26 and 27 takes it. Command 0x8000023a asks for the buttons held now;
+ * the reply reads 0x8000023a in bit 31 and bits 0 to 15, with the buttons in bits 16 to 20. GPIO B7 and B4 carry
+ * the command while it sends. */
+#define WHEEL 0x7000c100
+#define WHEEL_STATUS 0x7000c104
+#define WHEEL_COMMAND 0x7000c120
+#define WHEEL_DATA 0x7000c140
+#define WHEEL_SEND 0x80000000u
+#define WHEEL_REARM 0x60000000u
+#define WHEEL_BUSY 0x80000000u
+#define WHEEL_READY 0x04000000u
+#define WHEEL_TAKE 0x0c000000u
+#define WHEEL_ASK_BUTTONS 0x8000023au
+#define WHEEL_REPLY_MASK 0x8000ffffu
+/* How long the core waits for the command to go and then for the reply, as Apple and Rockbox's boot loader wait. */
+#define WHEEL_WAIT_US 1500
+#define WHEEL_NO_REPLY 0xffffffffu
+#define GPIOB_ENABLE 0x6000d004
+#define GPIOB_OUTPUT_EN 0x6000d014
+#define GPIOB_OUTPUT_VAL 0x6000d024
 
 /* The ATA device object, which keeps the model and firmware revision from the IDENTIFY reply, NUL-terminated with
  * trailing spaces trimmed. Apple frees the reply itself before the parse driver runs. */
@@ -640,17 +663,71 @@ static void report_disk(void)
     end_line();
 }
 
+static u32 irq_off(void);
+static void irq_restore(u32 cpsr);
+
+static int waited(u32 start) { return REG32(USEC_TIMER) - start >= WHEEL_WAIT_US; }
+
+/* Asks the click wheel for the buttons held now, or returns WHEEL_NO_REPLY. With interrupts off, it sends
+ * 0x8000023a as Apple's 0x1556c4 does, waits at most 1.5 ms for the command to go and 1.5 ms for the reply, and
+ * takes the reply as Apple's interrupt would. A packet that is not the reply stays waiting for Apple's interrupt,
+ * which takes it once interrupts are back on. */
+static u32 wheel_buttons_now(void)
+{
+    u32 cpsr = irq_off(), buttons = WHEEL_NO_REPLY;
+    REG32(GPIOB_ENABLE) &= ~0x80u;
+    REG32(WHEEL_STATUS) |= WHEEL_TAKE;
+    REG32(WHEEL_COMMAND) = WHEEL_ASK_BUTTONS;
+    REG32(WHEEL) |= WHEEL_SEND;
+    REG32(GPIOB_OUTPUT_VAL) &= ~0x10u;
+    REG32(GPIOB_OUTPUT_EN) |= 0x10u;
+    u32 start = REG32(USEC_TIMER);
+    while ((REG32(WHEEL_STATUS) & WHEEL_BUSY) && !waited(start))
+        ;
+    REG32(WHEEL) &= ~WHEEL_SEND;
+    REG32(GPIOB_ENABLE) |= 0x80u;
+    REG32(GPIOB_OUTPUT_VAL) |= 0x10u;
+    REG32(GPIOB_OUTPUT_EN) &= ~0x10u;
+    /* Apple takes whatever waits here as it finishes sending; a reply that came during the send is kept. */
+    if (!(REG32(WHEEL_STATUS) & WHEEL_READY))
+        REG32(WHEEL_STATUS) |= WHEEL_TAKE;
+    REG32(WHEEL) |= WHEEL_REARM;
+    start = REG32(USEC_TIMER);
+    while (!(REG32(WHEEL_STATUS) & WHEEL_READY) && !waited(start))
+        ;
+    if (REG32(WHEEL_STATUS) & WHEEL_READY) {
+        u32 data = REG32(WHEEL_DATA);
+        if ((data & WHEEL_REPLY_MASK) == WHEEL_ASK_BUTTONS) {
+            buttons = (data >> 16) & 0x1f;
+            REG32(WHEEL_STATUS) |= WHEEL_READY;
+            REG32(WHEEL) |= WHEEL_REARM;
+        }
+    }
+    irq_restore(cpsr);
+    return buttons;
+}
+
+static int combo(u32 buttons) { return (buttons & SAFE_BOOT_COMBO) == SAFE_BOOT_COMBO; }
+
 static void boot(void)
 {
-    u32 buttons = REG32(BUTTONS) & 0x1f;
+    u32 driver = REG32(BUTTONS) & 0x1f, wheel = wheel_buttons_now();
+    int replied = wheel != WHEEL_NO_REPLY;
     state.booted = 1;
-    state.safe_boot = (buttons & SAFE_BOOT_COMBO) == SAFE_BOOT_COMBO;
+    state.safe_boot = combo(driver) || (replied && combo(wheel));
     state.task_sp = stack_here();
     put("RainbOS 4G core heap report, format 3");
     end_line();
     put(state.safe_boot ? "safe boot: held" : "safe boot: not held");
     put(" (buttons ");
-    put_hex(buttons);
+    put_hex(replied ? driver | wheel : driver);
+    put(", wheel ");
+    if (replied)
+        put_hex(wheel);
+    else
+        put("no reply");
+    put(", driver ");
+    put_hex(driver);
     put(", Menu+Play, read at parse)");
     end_line();
     put("iram 0x4000601c: ");

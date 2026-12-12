@@ -294,6 +294,11 @@ class CoreInEmulator(unittest.TestCase):
         self.assertIn("safe boot: held (buttons 0x18", self.report("held"))
         self.assertIn("safe boot: not held (buttons 0x0", self.report("plain"))
 
+    def test_a_steady_hold_from_reset_reaches_the_check_through_the_wheel_not_the_driver(self):
+        # rainbow-emu, like the player, reports a button held since reset only when asked (ticket 0169).
+        self.assertIn("safe boot: held (buttons 0x18, wheel 0x18, driver 0x0,", self.report("held"))
+        self.assertIn("safe boot: not held (buttons 0x0, wheel 0x0, driver 0x0,", self.report("plain"))
+
     def test_nothing_is_written_on_external_power_where_a_host_may_have_the_volume(self):
         self.assertIsNone(self.reports["usb"], self.reports["usb"])
 

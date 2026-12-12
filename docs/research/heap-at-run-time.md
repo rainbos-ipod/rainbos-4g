@@ -155,7 +155,9 @@ The numbering is that of [the run-time findings](osos-runtime-capabilities.md#to
 Also found while building the core: the click-wheel driver keeps the held buttons at `0x10419c6c`, set by the
 wheel interrupt at `0x149638` from bits 8 to 12 of the wheel status, Select 1, Next 2, Previous 4, Play 8 and
 Menu 0x10. They are valid when the parse driver starts, 0.13 s after reset in the emulator, and holding Menu and
-Play from reset changes nothing else about the boot (V).
+Play from reset changes nothing else about the boot (V). On the player the word holds only what the wheel reported
+at its last change, so a button held steadily from the reset never reaches it; the core's README covers this
+under "The click wheel at start-up" (ticket 0169).
 
 ## Not settled
 

@@ -17,8 +17,8 @@ saves a copy of your iPod's software first and can put it back at any time.
 - **Long audiobooks.** Books too long for Apple's player now open. The position no longer drifts. A book can list 1,024 chapters.
 - **Shuffle on big libraries.** Shuffle can play libraries up to 28,000 songs.
 - **WAV files play to the end.** Apple's player cut the last 26 milliseconds of every WAV track.
-- **Safe start.** Hold Menu and Play while the iPod starts to run RainbOS with no features. About then reads RainbOS
-  safe.
+- **Safe start.** To run RainbOS with no features, hold Menu and Play from the reset until the menu shows. RainbOS
+  checks them about 6 s after the reset, as the iPod starts reading its music. About then reads RainbOS safe.
 - **A crash screen.** If a feature crashes, the iPod names it and leaves it out at the next start, instead of
   restarting over and over.
 

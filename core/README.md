@@ -5,10 +5,12 @@ gives them an API, hooks and Apple's lists, strings, menus and Settings, tells f
 heap, fixes two shuffle bugs, stops Apple's EQ presets clipping, plays WAV tracks to their end, fixes four limits on
 long audiobooks, and shows a crash screen. The core does twelve things.
 
-- **Safe-boot check.** It reads the buttons the click wheel driver holds at `0x10419c6c` when the database parse
-  driver starts, about 0.13 s after reset in the emulator, and records whether Menu and Play are both held. Menu+Select
-  resets the player and Select+Play enters disk mode, so the combination collides with neither. On the player, Menu+Play must be down a split second before the Apple logo shows, or the check misses it. When they are
-  held, the loader loads nothing.
+- **Safe-boot check.** When the database parse driver starts, about 6 s after reset on the player and 0.13 s in
+  the emulator, the core asks the click wheel for the buttons held now and reads the buttons Apple's click wheel
+  driver holds at `0x10419c6c`. Menu and Play both held in either one mean a safe boot. Menu+Select resets the player
+  and Select+Play enters disk mode, so the combination collides with neither. To start safe, hold Menu and Play from
+  the reset until the menu shows. When they are held, the loader loads nothing. See [The click wheel at
+  start-up](#the-click-wheel-at-start-up).
 - **Extension loader.** It loads every `.rbx` file in `RainbOS\ext\` and logs what it loaded or refused to
   `RainbOS\load.txt`. See [Extensions](#extensions).
 - **Strings and menu items.** It answers Apple's resource lookups for the strings extensions register, and gives
@@ -362,11 +364,47 @@ uses 284; 612 bytes from `0x40014f9c` stay free.
 free. The fast EQ uses none of these 1,328 bytes; they are left for extensions. The budget for EQ and Crossfeed
 code and state in fast RAM was 1 KiB at most; the fast EQ spends 432 bytes, all inside Apple's own EQ code.
 
+## The click wheel at start-up
+
+Apple's click wheel driver never learns of a button held steadily from the reset, so the safe-boot check asks the
+wheel itself (ticket 0169). This is what 3.1.1 does, read from its code:
+
+- **Set-up.** The wheel task (`0x159ae4`) starts by calling `0x155644` with 1. That resets the controller (bit 16
+  of `0x60006004`), writes `0x600a1f00` to its control word at `0x7000c100` and `0x0c000000` to its status at
+  `0x7000c104`, enables its interrupt (`0x100` to `0x60004124`, and bit 24 of `0x7000c104`), and sends command
+  `0x8001052a`.
+- **Sending a command.** `0x1556c4` sends one as Rockbox's iPod boot loader does in `ser_opto_keypad_cfg`: it
+  clears GPIO B7's enable, sets bits 26 and 27 of `0x7000c104`, writes the command to `0x7000c120`, sets bit 31 of
+  `0x7000c100`, drives GPIO B4 low, and waits up to 1.5 ms for bit 31 of `0x7000c104` to clear. Then it clears bit
+  31 of `0x7000c100`, puts GPIO B back, sets bits 26 and 27 of `0x7000c104` again and sets bits 29 and 30 of
+  `0x7000c100`.
+- **The interrupt.** `0x149638`, called from the interrupt dispatcher at `0x12c47c`, acts when bit 26 of
+  `0x7000c104` says a packet waits at `0x7000c140`. A button packet, `0x8000001a` in bit 31 and bits 0 to 7, holds
+  the buttons in bits 8 to 12, and the interrupt stores them at `0x10419c6c`. The reply to command `0x8000023a`
+  reads `0x8000023a` in bit 31 and bits 0 to 15 and holds the buttons in bits 16 to 20; the interrupt stores them
+  at the same word. Any other packet sets the error flag at `0x10419c64`, and the task resets the controller. The
+  interrupt then sets bit 26 of `0x7000c104` and bits 29 and 30 of `0x7000c100`, which takes the packet and re-arms
+  the controller.
+- **No packet for a steady hold.** The controller sends a button packet only when a button, the wheel or Hold
+  changes, so the word holds what the last change reported. Apple asks for the held buttons with `0x8000023a` only
+  when `0x153fe0` sets the flag at `0x10419c50` and signals the wheel task (`0x149490`), and its one caller,
+  `0xd1404`, does not run at a cold start: rainbow-emu's trace of stock 3.1.1 shows `0x8001052a` as the only
+  command in the first 14 s. Rockbox's driver for the PortalPlayer iPods also learns buttons only from these packets.
+  On 12 Dec 2026 the owner held Menu and Play from the reset: two starts reported buttons 0x0, and the third
+  reported 0x1a, Menu, Play and Next, after Next changed. A press a split second before the Apple logo shows works
+  because it comes after the wheel task sets the controller up.
+
+The core asks the wheel in `wheel_buttons_now`. With IRQ and FIQ off, it sends `0x8000023a` as `0x1556c4` does,
+waits at most 1.5 ms for the command to go and 1.5 ms for the reply, and takes the reply as `0x149638` does. It
+leaves any other packet waiting at `0x7000c140`, so Apple's interrupt takes it once interrupts are back on. It
+keeps a packet that arrived while the command went instead of clearing it. It does not write `0x10419c6c`, so
+Apple's driver posts no button events for Menu and Play held from the reset, and none when they are let go.
+
 ## The report
 
 ```text
 RainbOS 4G core heap report, format 2
-safe boot: not held (buttons 0x0, Menu+Play, read at parse)
+safe boot: not held (buttons 0x0, wheel 0x0, driver 0x0, Menu+Play, read at parse)
 iram 0x4000601c: 0x...
 power: battery (gpio c 0x4, d 0x0)
 disk: hard disk, model "TOSHIBA MK2004GAL", firmware "JC102A"
@@ -411,7 +449,9 @@ written while it plays. A script that presses buttons faster than the menus draw
 presses does, can end up in Shuffle Songs that way. `free_blocks`, `free_sum` and `largest` come from walking the free list; another task
 can change it during the walk, so every pointer is checked and a walk that fails reports zeros. In the emulator
 the sum matches the free word exactly. `buttons` uses the wheel's bits: Select 1, Next 2, Previous 4, Play 8,
-Menu 0x10. `iram 0x4000601c` is the word the run-time findings tie to the heap's start, read when the parse
+Menu 0x10. `wheel` gives the buttons the click wheel replied were held, or `no reply` when no reply came within
+1.5 ms; `driver` gives the buttons Apple's driver held at `0x10419c6c`; `buttons` gives both together (ticket 0169).
+`iram 0x4000601c` is the word the run-time findings tie to the heap's start, read when the parse
 driver starts. The report needs the parse driver: it identifies the interface task, and without it the core
 writes nothing.
 
