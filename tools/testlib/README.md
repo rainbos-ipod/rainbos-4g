@@ -106,6 +106,15 @@ the samples unchanged, but stops each track 1,152 frames short of its end and le
 `--left-only` with `--tone` puts the same sine in the left channel only and leaves the right silent, for checking
 what moves sound between channels, such as crossfeed.
 
+`--full-scale` with `--tone` makes the sine's peak 32,767, full scale (0 dBFS), instead of half, for measuring the
+loudest output, such as under a volume limit.
+
+`--volume <percent>` gives every track a volume adjustment from -100 to 100, as iTunes' Volume slider in a track's
+info sets it: `mhit +0x40`, a signed word of -255 to 255, the percent of 255 rounded half away from 0 (+100% is 255,
+-50% is -128). 3.1.1's importer copies it to the track record's `+0x7c` (`0xb69bc`), and the volume path multiplies
+the level by `1 + adjustment / 255` (`0x43dd0`), so +100% doubles the level and -50% about halves it. The manifest
+names it. The volume-limit extension's test uses +100% and -50%.
+
 `--seconds <n>` makes every song's audio, silent MP3 or tone, `<n>` seconds long instead of 1, for tests that act
 while a song plays. At 128 kb/s a silent MP3 is 16 KB a second, and rainbow-emu plays only what Apple's read-ahead
 cache holds, about 24.9 MB from the playing song on; the up-next extension's test uses 20 songs of 70 s.

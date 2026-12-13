@@ -25,6 +25,9 @@ Prints what the firmware should show. Output depends only on the options and RAI
   --tone <hz>           give every song a 1-second WAV sine of <hz> instead, 16-bit stereo 44.1 kHz at
                         half of full scale
   --left-only           with --tone, put the sine in the left channel only and leave the right silent
+  --full-scale          with --tone, make the sine's peak full scale (0 dBFS) instead of half
+  --volume <percent>    give every track a volume adjustment from -100 to 100, as iTunes' Volume slider in a
+                        track's info sets it (default 0)
   --seconds <n>         make every song's audio <n> seconds long instead of 1
   --covers              with --audio, embed a generated front cover in the songs of every other album
   --late-album          add a 2-song album, Late Arrivals, after the others and at the end of Rainbow Test,
@@ -84,7 +87,7 @@ fn run() -> Result<(), String> {
         _ => {}
     }
     let mut opts = ImageOptions {
-        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false, lyrics: false },
+        library: library::Options { tracks: 0, seed: 1, audio: false, audiobooks: false, tone_hz: None, tone_left_only: false, tone_full_scale: false, volume: 0, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false, lyrics: false },
         cluster_bytes: 4096,
         volume_mib: 0,
         files: Vec::new(),
@@ -108,6 +111,15 @@ fn run() -> Result<(), String> {
                 opts.library.tone_hz = Some(hz);
             }
             "--left-only" => opts.library.tone_left_only = true,
+            "--full-scale" => opts.library.tone_full_scale = true,
+            "--volume" => {
+                let v = val()?;
+                let percent: i32 = v.parse().map_err(|_| format!("--volume takes a percent, not {v}"))?;
+                if !(-100..=100).contains(&percent) {
+                    return Err("--volume takes a percent from -100 to 100".into());
+                }
+                opts.library.volume = percent;
+            }
             "--seconds" => opts.library.seconds = num(&val()?)? as u32,
             "--covers" => opts.library.covers = true,
             "--late-album" => opts.library.late_album = true,
@@ -145,6 +157,9 @@ fn run() -> Result<(), String> {
     }
     if opts.library.tone_left_only && opts.library.tone_hz.is_none() {
         return Err("--left-only needs --tone".into());
+    }
+    if opts.library.tone_full_scale && opts.library.tone_hz.is_none() {
+        return Err("--full-scale needs --tone".into());
     }
     let out = out.ok_or("--out is required")?;
     if !opts.cluster_bytes.is_power_of_two() || !(512..=65536).contains(&opts.cluster_bytes) {

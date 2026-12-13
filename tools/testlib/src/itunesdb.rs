@@ -48,6 +48,9 @@ impl W {
     fn u32(&mut self, v: u32) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
+    fn i32(&mut self, v: i32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
     fn u64(&mut self, v: u64) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
@@ -150,8 +153,9 @@ fn chapters_mhod(w: &mut W, chapters: &[(u32, String)]) {
 }
 
 /// A track, with its description and chapters if it has them: an episode, which iTunes marks as a podcast, to skip
-/// when shuffling and to remember its position, with its release date and media type 4.
-fn mhit(w: &mut W, t: &Track, description: Option<&str>, chapters: Option<&[(u32, String)]>) {
+/// when shuffling and to remember its position, with its release date and media type 4. `volume` is the track's
+/// volume adjustment in percent.
+fn mhit(w: &mut W, t: &Track, volume: i32, description: Option<&str>, chapters: Option<&[(u32, String)]>) {
     let mut s = strings(t);
     if let Some(d) = description {
         s.push((kind::DESCRIPTION, d.to_string()));
@@ -183,6 +187,7 @@ fn mhit(w: &mut W, t: &Track, description: Option<&str>, chapters: Option<&[(u32
     w.u32(t.year);
     w.u32(t.bitrate_kbps);
     w.u32(t.sample_rate << 16);
+    w.i32(volume_units(volume)); // + 0x40, which 3.1.1's importer copies to the record's + 0x7c (0xb69bc)
     w.at(start, 0x5c);
     w.u32(1); // disc
     w.u32(1); // discs
@@ -209,6 +214,12 @@ fn mhit(w: &mut W, t: &Track, description: Option<&str>, chapters: Option<&[(u32
         chapters_mhod(w, c);
     }
     w.close(start);
+}
+
+/// A volume adjustment in percent as iTunes stores it, -255 to 255: the percent of 255, rounded half away from 0.
+fn volume_units(percent: i32) -> i32 {
+    let tenths = percent.clamp(-100, 100) * 2550 / 100;
+    (tenths + 5 * tenths.signum()) / 10
 }
 
 fn position_mhod(w: &mut W, pos: u32) {
@@ -325,7 +336,7 @@ pub fn build(lib: &Library) -> Vec<u8> {
         for t in &lib.tracks {
             let description = lib.descriptions.iter().find(|(id, _)| *id == t.id).map(|(_, d)| d.as_str());
             let chapters = lib.chapters.iter().find(|(id, _)| *id == t.id).map(|(_, c)| c.as_slice());
-            mhit(w, t, description, chapters);
+            mhit(w, t, lib.volume, description, chapters);
         }
     });
     // iTunes 4.9 writes the podcast section, type 3, before the plain one, and 3.1.1 reads the first of the two.
@@ -362,7 +373,7 @@ mod tests {
     /// Walk the database the way the importer does: by each element's own header and total lengths.
     #[test]
     fn every_element_length_adds_up_and_every_track_is_visible() {
-        let lib = library::build(&Options { tracks: 100, seed: 1, audio: false, audiobooks: true, tone_hz: None, tone_left_only: false, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false, lyrics: false });
+        let lib = library::build(&Options { tracks: 100, seed: 1, audio: false, audiobooks: true, tone_hz: None, tone_left_only: false, tone_full_scale: false, volume: 0, covers: false, seconds: 0, late_album: false, late_covers: Vec::new(), long_names: false, podcasts: false, lyrics: false });
         let db = build(&lib);
         assert_eq!(u32_at(&db, 8) as usize, db.len());
         assert_eq!(u32_at(&db, 0x14), 2);
@@ -394,6 +405,21 @@ mod tests {
         assert_eq!(p + u32_at(&db, p + 8) as usize, db.len());
         assert_eq!(album_artists, lib.counts().with_album_artist);
         assert!(album_artists > 0 && album_artists < lib.counts().songs);
+    }
+
+    #[test]
+    fn every_track_carries_the_volume_adjustment_at_0x40() {
+        assert_eq!([volume_units(100), volume_units(-50), volume_units(0), volume_units(-100)], [255, -128, 0, -255]);
+        for percent in [0, 100, -50] {
+            let lib = library::build(&Options { tracks: 20, seed: 1, audio: true, volume: percent, ..Options::default() });
+            let db = build(&lib);
+            let mut p = MHBD_LEN + MHSD_LEN + LIST_LEN;
+            for _ in &lib.tracks {
+                assert_eq!(&db[p..p + 4], b"mhit");
+                assert_eq!(u32_at(&db, p + 0x40) as i32, volume_units(percent));
+                p += u32_at(&db, p + 8) as usize;
+            }
+        }
     }
 
     /// The podcast section comes before the plain one, holds the podcast playlist with its flag and each show's

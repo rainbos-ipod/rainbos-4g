@@ -131,6 +131,10 @@ pub struct Options {
     pub tone_hz: Option<u32>,
     /// With `tone_hz`, put the sine in the left channel only and leave the right silent.
     pub tone_left_only: bool,
+    /// With `tone_hz`, make the sine's peak full scale (0 dBFS) instead of half.
+    pub tone_full_scale: bool,
+    /// Every track's volume adjustment, as iTunes' Volume slider in a track's info sets it: -100 to 100 percent.
+    pub volume: i32,
     /// Give every other album's songs, the first, third and so on, an embedded front cover from
     /// [`cover::mp3`]; needs `audio` and no `tone_hz`.
     pub covers: bool,
@@ -227,6 +231,9 @@ pub struct Library {
     pub song_audio: Option<Vec<u8>>,
     pub tone_hz: Option<u32>,
     pub tone_left_only: bool,
+    pub tone_full_scale: bool,
+    /// Every track's volume adjustment in percent, written to each `mhit`.
+    pub volume: i32,
     /// With `covers`, one file per album with a cover: its tag, then `song_audio`.
     pub cover_files: Vec<Vec<u8>>,
     /// With `lyrics`, each lyrics song's file.
@@ -303,7 +310,8 @@ pub fn build(opts: &Options) -> Library {
     let song_ms = opts.seconds.max(1) * 1000;
     let song_audio = match opts.tone_hz {
         Some(hz) => {
-            let t = wav::tone(hz, song_ms, opts.tone_left_only);
+            let peak = if opts.tone_full_scale { wav::FULL_SCALE } else { wav::AMPLITUDE };
+            let t = wav::tone(hz, song_ms, opts.tone_left_only, peak);
             Some((t.bytes, t.length_ms))
         }
         None => opts.audio.then(|| mp3::silent(song_ms)).map(|a| (a.bytes, a.length_ms)),
@@ -618,6 +626,8 @@ pub fn build(opts: &Options) -> Library {
         song_audio: song_audio.map(|(bytes, _)| bytes),
         tone_hz: opts.tone_hz,
         tone_left_only: opts.tone_left_only,
+        tone_full_scale: opts.tone_full_scale,
+        volume: opts.volume,
         cover_files,
         lyric_files,
         shows,
@@ -661,12 +671,18 @@ impl Library {
             c.compilations,
             c.playlists,
             match (self.tone_hz, &self.song_audio) {
-                (Some(hz), _) if self.tone_left_only => format!("{hz} Hz WAV tone, left channel only"),
-                (Some(hz), _) => format!("{hz} Hz WAV tone"),
+                (Some(hz), _) => format!(
+                    "{hz} Hz WAV tone{}{}",
+                    if self.tone_full_scale { " at full scale" } else { "" },
+                    if self.tone_left_only { ", left channel only" } else { "" }
+                ),
                 (None, Some(_)) => "silent MP3".to_string(),
                 (None, None) => "none".to_string(),
             },
         );
+        if self.volume != 0 {
+            s += &format!("volume adjustment: {:+}%\n", self.volume);
+        }
         for show in &self.shows {
             s += &format!("podcast: {} episodes={}\n", show.name, show.episodes.len());
         }
