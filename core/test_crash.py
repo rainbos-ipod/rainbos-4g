@@ -314,7 +314,8 @@ class CrashInEmulator(unittest.TestCase):
         self.assertIn(f"crash: the last start stopped on undefined instruction at {rec['r'][15]:#010x} in crash-test.rbx, "
                       "which stays out until its file changes\ncrash: the report is RainbOS\\crash.txt\n", load)
         self.assertIn(SKIPPED, load)
-        self.assertIn("load HELLO.RBX", load)
+        # FAT gives the 8.3 name in capitals, HFS+ the name as written.
+        self.assertRegex(load, r"(?im)^load hello\.rbx ")
         self.assertNotIn("load crash-test.rbx", load)
         self.assertNotIn("requested a system reset", self.logs["undef-next"])
 

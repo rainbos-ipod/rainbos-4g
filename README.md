@@ -135,6 +135,14 @@ python3 tools/regress.py -j 4     # every suite, four at a time
 Point `RAINBOW_EMU` at a copy of the binary that no rebuild changes, so a run is not affected by work on the
 emulator.
 
+Every disk the tests build comes from testlib, as an MBR and FAT32 disk, as a player Windows restored has. With
+`RAINBOW_DISK_FORMAT=hfs` they are an Apple partition map and HFS+, as a player a Mac restored has, and every suite
+runs on that instead ([testlib's README](tools/testlib/README.md#disk-formats)):
+
+```sh
+RAINBOW_DISK_FORMAT=hfs python3 tools/regress.py
+```
+
 ## Finding the extensions repository
 
 The extensions live in their own repository, as RepriseOS keeps its extensions apart. Each repository finds the

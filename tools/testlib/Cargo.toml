@@ -9,6 +9,9 @@ license = "GPL-3.0-only"
 # A second FAT implementation, to read back what fat32.rs and the firmware write.
 [dependencies]
 fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
+# An HFS+ reader (MIT), to read back what hfsplus.rs and the firmware write.
+fs-mac = { version = "=0.2.6", default-features = false, features = ["hfsplus"] }
+disk-core = { version = "0.3.6", default-features = false, features = ["fs"] }
 # Deflate for the PNG covers, the version png already locks.
 miniz_oxide = "0.8"
 

@@ -103,16 +103,18 @@ API = "{}\\.{}".format(*api_version())
 HELLO_VERSION = re.escape(json.loads((REPO / "extensions/hello/extension.json").read_text())["version"])
 # A site the core hooks: the resource lookup's exit, and the instruction stock holds there.
 CORE_SITE, CORE_SITE_STOCK = next((site, word) for site, word, stub, _ in HOOKS if stub == "hook_resource")
-# The About screen's Version row, rows 93 to 107 of the screen: the SHA-256 of the pixels, each recorded from a run
+# The About screen's Version row, rows 93 to 107 of the screen left of the scroll bar, whose thumb shows how many
+# rows About has, which differs between FAT32 and HFS+ disks: the SHA-256 of the pixels, each recorded from a run
 # whose screenshot was checked by eye. Only the hashes are kept. Stock reads 3.1.1; the core reads RainbOS and its
 # version, "dev" when built without a release's version, or "safe" after a safe boot; hello replaces it with Hello.
 # Each keeps the label "Version" whole.
 VERSION_ROWS = range(93, 108)
-VERSION_ROW_STOCK = "5ca47847bce6c1664b74c17de28c764641b074ab454157a742829f3b85112d75"
-VERSION_ROW_DEV = "54418eaf2226f2339ca220252f701a9869f356ae2232c52676a02d7b4e446191"
-VERSION_ROW_RELEASE = "da6982097535c4b33ca0f0d48d2f83c3567df97e76bb3cf17fbd78c2f9cd64eb"
-VERSION_ROW_SAFE = "1f5972e6f6186d90458672039eae7588052d78580b3e0748065c11a44b8cd453"
-VERSION_ROW_HELLO = "c8520aa6ce931963a98cf5874297457a06d55fe59df822f8bdacef8ca40c4ff8"
+VERSION_COLUMNS = 150
+VERSION_ROW_STOCK = "178d7ea8a69674df2f695b61a8cdf8264cca0c197acfe1033e31f749d7c693cb"
+VERSION_ROW_DEV = "b6bba6f913c5c0191f4669d2a98cc7ff1b96c81575d0301298e69dcbb2d18bef"
+VERSION_ROW_RELEASE = "d14db4663be840649913801a6d7089da83b3ebf8f14a22c6e0cc2f9e222b31ff"
+VERSION_ROW_SAFE = "1b6c7134229ed2c6223220a5c54a504107f3e7582ed3e7234a6a52d05d33b300"
+VERSION_ROW_HELLO = "836ef77a5981e00afed41b9234a1e3182b66a97c38cc254e7aeaefa3ec513dc8"
 # The release version the release run's core is built with.
 RELEASE_VERSION = "0.1"
 
@@ -148,7 +150,8 @@ def png_pixels(png):
 
 def version_row(png):
     """The SHA-256 of the About screen's Version row."""
-    return screen_rows(png, VERSION_ROWS)
+    pixels = png_pixels(png)
+    return hashlib.sha256(b"".join(pixels[y][:VERSION_COLUMNS] for y in VERSION_ROWS)).hexdigest()
 
 
 def samples(report):

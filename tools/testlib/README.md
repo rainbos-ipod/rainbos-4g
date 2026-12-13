@@ -3,8 +3,8 @@
 Builds raw iPod 4G disk images that hold a synthetic music library of any size, for stock RetailOS 3.1.1 in
 [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu) and on the player through a card reader.
 
-Everything in an image is generated: the partition table, the FAT32 volume, the iTunesDB and the audio. No Apple
-bytes go in or come out, and the same options always produce the same bytes.
+Everything in an image is generated: the partition table, the FAT32 or HFS+ volume, the iTunesDB and the audio. No
+Apple bytes go in or come out, and the same options always produce the same bytes.
 
 ## Use
 
@@ -19,14 +19,17 @@ target/release/testlib m4b --hours 28 --rate 44100 --channels 2 --out B28H44S.m4
 target/release/testlib --tracks 100 --add RainbOS/hello.txt=hello.txt --out core.img
 target/release/testlib cat after.img RainbOS/heap.txt
 target/release/testlib export covers.img volume/
+target/release/testlib rm after.img RainbOS/ext/custom-eq.rbx
 target/release/testlib jpeg --side 1400 --noise 16 --restart 8 --out c1400.jpg
 target/release/testlib png --side 300 --colour rgba --depth 16 --deflate fixed --out c300.png
 target/release/testlib --tracks 100 --audio --late-cover c1400.jpg --late-cover-m4a c1400.jpg --out late.img
+target/release/testlib --tracks 100 --audio --format hfs --out mac.img
+RAINBOW_DISK_FORMAT=hfs target/release/testlib --tracks 100 --audio --out mac.img
 ```
 
 `--add` puts any file on the volume at a path, creating its folders. `cat` prints a file from a disk image's
-volume, matching names without regard to case, such as a file the firmware wrote in the emulator; it reads the
-volume with the `fatfs` crate. The core's end-to-end test uses both. `export` copies the whole volume into a
+volume, matching names without regard to case, such as a file the firmware wrote in the emulator; it reads a FAT32
+volume with the `fatfs` crate and an HFS+ one with the `fs-mac` crate. The core's end-to-end test uses both. `export` copies the whole volume into a
 folder, as a mounted player shows it, so tools that read a player's volume can read an image's.
 
 It prints a manifest of what the firmware should show: songs, artists, albums, genres, composers, and each
@@ -35,9 +38,23 @@ audiobook's sample count and `mdhd` version. `--help` lists every option.
 A 50,000-track image takes about 0.2 s to build. Images are written sparse, so a 300 MB image with no audio takes
 a few megabytes on disk.
 
+## Disk formats
+
+`--format fat32` (the default) lays the disk out like a player Windows restored, `--format hfs` like one a Mac
+restored. Without `--format`, the variable `RAINBOW_DISK_FORMAT` (`fat32` or `hfs`) picks it, so every test suite
+that builds its disks with testlib runs on either format unchanged:
+
+```sh
+RAINBOW_DISK_FORMAT=hfs python3 tools/regress.py
+```
+
+`cat`, `export` and `rm` work on either format, whatever the variable says, by looking at sector 0. `rm` deletes a
+file from an image's volume in place, as a host with the player mounted would, for tests that remove a file the
+firmware has seen.
+
 ## What an image holds
 
-The disk is laid out like the development player's
+With `--format fat32` the disk is laid out like the development player's
 ([device facts](../../docs/research/spike-4g-mono-device.md)):
 
 | Sectors | What |
@@ -50,6 +67,23 @@ The volume holds `iPod_Control/Music/F00` to `F49`, `iPod_Control/iTunes/iTunesD
 `iPod_Control/Device`. `src/fat32.rs` writes it in one pass with every file contiguous, `.` and `..` first in
 every directory, and a correct FSInfo free count. macOS's `fsck_msdos` passes it, and so does a volume the
 firmware has written to.
+
+With `--format hfs` it is laid out as a 4G mono a Mac restored should be
+([Mac-formatted players](../../docs/research/hfs-formatted-players.md)), the layout 3.1.1 mounted in rainbow-emu:
+
+| Sectors | What |
+|---|---|
+| 0 | Driver descriptor map, `ER`, 512-byte blocks |
+| 1 to 3 | Partition map entries, `PM`: `Apple_partition_map` at 1 for 63 sectors, `Apple_MDFW` at 64 for 80,262 sectors, `Apple_HFS` at 80,326 |
+| 64 to 80,325 | The firmware partition, all zeros |
+| 80,326 on | The HFS+ volume, `RAINBOWTEST`, sized as the FAT32 volume is |
+
+`src/hfsplus.rs` writes the volume in one pass, laid out as `hdiutil create -fs HFS+` lays one out: 4 KiB
+allocation blocks, 4 KiB catalog and extents overflow nodes, an empty attributes file, no journal, the unmounted
+bit set, and every file in one extent. The catalog is case-insensitive, keeps 1,024 free nodes for the firmware's
+own files, and gets index nodes when it needs more than one leaf. Names must be ASCII. Dates are 2026-01-01.
+macOS's `fsck_hfs -n -f` passes a 5,000-track volume, and a unit test checks a 400-track one with `fs-mac`'s
+checker.
 
 The database follows the layout the 3.1.1 importer reads, decoded from the stock image and noted at the top of
 `src/itunesdb.rs`: version `0x0d`, 0xF4-byte track headers, UTF-16 strings, a master playlist, and one small

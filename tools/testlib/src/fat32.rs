@@ -23,14 +23,14 @@ pub enum Content<'a> {
 }
 
 impl Content<'_> {
-    fn len(&self) -> u64 {
+    pub(crate) fn len(&self) -> u64 {
         match self {
             Content::Bytes(b) => b.len() as u64,
             Content::Book(b) => b.len(),
         }
     }
 
-    fn write(&self, out: &mut [u8]) {
+    pub(crate) fn write(&self, out: &mut [u8]) {
         match self {
             Content::Bytes(b) => out.copy_from_slice(b),
             Content::Book(b) => b.write_to(&mut &mut out[..]).expect("sized to fit"),
@@ -39,9 +39,9 @@ impl Content<'_> {
 }
 
 pub struct Dir<'a> {
-    name: String,
-    dirs: Vec<Dir<'a>>,
-    files: Vec<(String, Content<'a>)>,
+    pub(crate) name: String,
+    pub(crate) dirs: Vec<Dir<'a>>,
+    pub(crate) files: Vec<(String, Content<'a>)>,
 }
 
 impl<'a> Dir<'a> {

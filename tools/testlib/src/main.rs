@@ -1,12 +1,13 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
-use testlib::{library, mp4, ImageOptions};
+use testlib::{library, mp4, DiskFormat, ImageOptions};
 
 const USAGE: &str = "\
 usage: testlib --tracks <n> --out <disk.img> [options]
        testlib m4b --hours <h> --rate <hz> --channels <1|2> [--mdhd-v1] --out <file.m4b>
        testlib cat <disk.img> <volume path>
        testlib export <disk.img> <folder>
+       testlib rm <disk.img> <volume path>
        testlib jpeg --side <n> [--height <n>] [--sampling 420|444|grey] [--quality <q>] [--restart <n>]
                     [--noise <n>] [--progressive | --separate-scans] --out <file.jpg>
        testlib png --side <n> [--height <n>] [--colour grey|rgb|palette|grey-alpha|rgba] [--depth 8|16]
@@ -14,7 +15,8 @@ usage: testlib --tracks <n> --out <disk.img> [options]
                    [--noise <n>] --out <file.png>
 
 Builds a raw iPod 4G disk image: MBR, an empty firmware partition, and a FAT32 volume with an iTunesDB of <n>
-synthetic tracks. Prints what the firmware should show. Output depends only on the options.
+synthetic tracks, or with --format hfs an Apple partition map, an empty Apple_MDFW partition and an HFS+ volume.
+Prints what the firmware should show. Output depends only on the options and RAINBOW_DISK_FORMAT.
 
   --tracks <n>          songs in the library
   --out <file>          where to write the image
@@ -40,7 +42,9 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
                         files hold lyrics, USLT in ID3v2.3 and v2.4 MP3s in each text encoding with and
                         without unsynchronisation, and \u{a9}lyr in an AAC .m4a, and one MP3 with a tag and none
   --audiobooks          add the 21 long silent .m4b files (about 220 MB)
-  --cluster-bytes <n>   FAT32 cluster size (default 4096)
+  --format fat32|hfs    MBR and FAT32 as a player Windows restored has, or an Apple partition map and HFS+ as one
+                        a Mac restored has (default: RAINBOW_DISK_FORMAT, else fat32)
+  --cluster-bytes <n>   FAT32 cluster size (default 4096; HFS+ always has 4096-byte blocks)
   --volume-mib <n>      make the volume at least <n> MiB (default: fitted to the content)
   --manifest <file>     also write the summary to <file>
   --db <file>           also write the iTunesDB on its own to <file>
@@ -51,6 +55,8 @@ synthetic tracks. Prints what the firmware should show. Output depends only on t
 The m4b form writes one audiobook file on its own, for checking with a decoder. The cat form prints a file from
 a disk image's volume, such as one the firmware wrote to in the emulator; names match without regard to case.
 The export form copies every file on the volume into a folder, as a mounted player would show them.
+The rm form deletes a file from a disk image's volume in place, as a host with the player mounted would.
+cat, export and rm read either format, whatever RAINBOW_DISK_FORMAT says.
 The jpeg form writes a generated picture as a JPEG: <side> wide and <height> high (default <side>), YCbCr at
 4:2:0 by default, quality 80, baseline, with a restart marker every <n> MCUs if asked, and grain of up to <n>
 levels either way in each pixel, which makes the file about as large as a photograph's.
@@ -72,6 +78,7 @@ fn run() -> Result<(), String> {
         Some("m4b") => return m4b(&args[1..]),
         Some("cat") => return cat(&args[1..]),
         Some("export") => return export(&args[1..]),
+        Some("rm") => return rm(&args[1..]),
         Some("jpeg") => return jpeg(&args[1..]),
         Some("png") => return png(&args[1..]),
         _ => {}
@@ -82,6 +89,7 @@ fn run() -> Result<(), String> {
         volume_mib: 0,
         files: Vec::new(),
         database: None,
+        format: DiskFormat::from_env()?,
     };
     let (mut out, mut manifest, mut db, mut tracks) = (None, None, None, None);
     let mut it = args.iter();
@@ -112,6 +120,7 @@ fn run() -> Result<(), String> {
                 opts.library.late_covers.push(library::LateCover { picture, m4a: a == "--late-cover-m4a" });
             }
             "--audiobooks" => opts.library.audiobooks = true,
+            "--format" => opts.format = DiskFormat::from_name(&val()?)?,
             "--cluster-bytes" => opts.cluster_bytes = num(&val()?)? as u32,
             "--volume-mib" => opts.volume_mib = num(&val()?)?,
             "--manifest" => manifest = Some(PathBuf::from(val()?)),
@@ -144,7 +153,11 @@ fn run() -> Result<(), String> {
     let built = testlib::write(&opts, &out).map_err(|e| format!("{}: {e}", out.display()))?;
     let text = built.library.manifest();
     print!("{text}");
-    println!("image: {} ({} MiB volume)", out.display(), built.volume.len() >> 20);
+    let kind = match opts.format {
+        DiskFormat::Fat32 => "FAT32",
+        DiskFormat::Hfs => "HFS+",
+    };
+    println!("image: {} ({} MiB {kind} volume)", out.display(), built.volume.len() >> 20);
     if let Some(m) = manifest {
         std::fs::write(&m, &text).map_err(|e| format!("{}: {e}", m.display()))?;
     }
@@ -267,6 +280,23 @@ fn export(args: &[String]) -> Result<(), String> {
     let disk = std::fs::read(img).map_err(|e| format!("{img}: {e}"))?;
     let n = testlib::export(&disk, std::path::Path::new(out))?;
     println!("exported {n} files to {out}");
+    Ok(())
+}
+
+fn rm(args: &[String]) -> Result<(), String> {
+    use std::io::{Seek, SeekFrom, Write};
+    let [img, path] = args else { return Err("rm takes a disk image and a volume path".into()) };
+    let before = std::fs::read(img).map_err(|e| format!("{img}: {e}"))?;
+    let mut disk = before.clone();
+    testlib::remove_file(&mut disk, path)?;
+    // Write back only what changed, so a sparse image stays sparse.
+    let mut f = std::fs::OpenOptions::new().write(true).open(img).map_err(|e| format!("{img}: {e}"))?;
+    const BLOCK: usize = 64 * 1024;
+    for (i, (new, old)) in disk.chunks(BLOCK).zip(before.chunks(BLOCK)).enumerate() {
+        if new != old {
+            f.seek(SeekFrom::Start((i * BLOCK) as u64)).and_then(|_| f.write_all(new)).map_err(|e| format!("{img}: {e}"))?;
+        }
+    }
     Ok(())
 }
 

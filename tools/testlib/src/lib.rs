@@ -5,6 +5,7 @@ pub mod aac;
 pub mod cover;
 pub mod disk;
 pub mod fat32;
+pub mod hfsplus;
 pub mod itunesdb;
 pub mod jpeg;
 pub mod library;
@@ -15,6 +16,8 @@ pub mod png_cover;
 pub mod rng;
 pub mod wav;
 
+pub use disk::DiskFormat;
+use disk_core::filesystem::Filesystem;
 use std::io;
 use std::path::Path;
 
@@ -27,6 +30,8 @@ pub struct ImageOptions {
     pub files: Vec<(String, Vec<u8>)>,
     /// An iTunesDB to put on the volume in place of the generated one, such as a copy of a player's.
     pub database: Option<Vec<u8>>,
+    /// MBR and FAT32, or an Apple partition map and HFS+.
+    pub format: DiskFormat,
 }
 
 pub struct Built {
@@ -38,36 +43,129 @@ pub struct Built {
 pub fn build(opts: &ImageOptions) -> Built {
     let library = library::build(&opts.library);
     let database = opts.database.clone().unwrap_or_else(|| itunesdb::build(&library));
-    let volume = disk::build_volume(&library, &database, &opts.files, opts.cluster_bytes, opts.volume_mib << 20);
+    let volume =
+        disk::build_volume_as(opts.format, &library, &database, &opts.files, opts.cluster_bytes, opts.volume_mib << 20);
     Built { library, database, volume }
 }
 
 pub fn write(opts: &ImageOptions, out: &Path) -> io::Result<Built> {
     let built = build(opts);
-    disk::write_image(out, &built.volume)?;
+    disk::write_image_as(out, opts.format, &built.volume)?;
     Ok(built)
 }
 
-/// Reads a file out of a disk image's FAT32 volume, MBR entry 1, by its volume path. Names match without regard
-/// to case, as on the player. The volume may be one the firmware has written to.
+/// Reads a file out of a disk image's volume, MBR entry 1's FAT32 or the Apple map's HFS+, by its volume path.
+/// Names match without regard to case, as on the player. The volume may be one the firmware has written to.
 pub fn read_file(disk: &[u8], path: &str) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    let fs = volume(disk)?;
-    let mut out = Vec::new();
-    fs.root_dir()
-        .open_file(path)
-        .and_then(|mut f| f.read_to_end(&mut out))
-        .map_err(|e| format!("{path}: {e}"))?;
-    Ok(out)
+    match volume(disk)? {
+        Volume::Fat(fs) => {
+            use std::io::Read;
+            let mut out = Vec::new();
+            fs.root_dir()
+                .open_file(path)
+                .and_then(|mut f| f.read_to_end(&mut out))
+                .map_err(|e| format!("{path}: {e}"))?;
+            Ok(out)
+        }
+        Volume::Hfs(mut fs) => {
+            let mut entry = fs.root().map_err(|e| e.to_string())?;
+            for part in path.split('/').filter(|p| !p.is_empty()) {
+                let found = fs.list_directory(&entry).ok().and_then(|kids| {
+                    kids.into_iter().find(|k| k.name.eq_ignore_ascii_case(part))
+                });
+                entry = found.ok_or_else(|| format!("{path}: not found"))?;
+            }
+            if !entry.is_file() {
+                return Err(format!("{path}: not a file"));
+            }
+            fs.read_file(&entry, usize::MAX).map_err(|e| format!("{path}: {e}"))
+        }
+    }
 }
 
-fn volume(disk: &[u8]) -> Result<fatfs::FileSystem<io::Cursor<Vec<u8>>>, String> {
-    let entry = disk.get(0x1ce..0x1de).ok_or("the disk has no master boot record")?;
-    let start = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize * 512;
-    let count = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize * 512;
-    let part = disk.get(start..start + count).ok_or("MBR entry 1 runs past the end of the disk")?;
-    fatfs::FileSystem::new(io::Cursor::new(part.to_vec()), fatfs::FsOptions::new())
+type HfsVolume = fs_mac::hfsplus::HfsPlusFilesystem<io::Cursor<Vec<u8>>>;
+
+enum Volume {
+    Fat(fatfs::FileSystem<io::Cursor<Vec<u8>>>),
+    Hfs(HfsVolume),
+}
+
+/// The disk's music volume: the `Apple_HFS` partition when sector 0 starts an Apple partition map, else MBR
+/// entry 1.
+fn volume(disk: &[u8]) -> Result<Volume, String> {
+    let part = disk[volume_range(disk)?].to_vec();
+    if disk.starts_with(b"ER") {
+        let size = part.len() as u64;
+        return fs_mac::hfsplus::HfsPlusFilesystem::open_sized(io::Cursor::new(part), 0, Some(size))
+            .map(Volume::Hfs)
+            .map_err(|e| format!("Apple_HFS is not an HFS+ volume: {e}"));
+    }
+    fatfs::FileSystem::new(io::Cursor::new(part), fatfs::FsOptions::new())
+        .map(Volume::Fat)
         .map_err(|e| format!("MBR entry 1 is not a FAT volume: {e}"))
+}
+
+/// The byte range of the disk's music volume: the `Apple_HFS` partition, or MBR entry 1.
+fn volume_range(disk: &[u8]) -> Result<std::ops::Range<usize>, String> {
+    let (start, count) = if disk.starts_with(b"ER") {
+        let be32 = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+        let entries = disk.get(512..1024).filter(|e| e.starts_with(b"PM")).map(|e| be32(e, 4));
+        let entries = entries.ok_or("an empty Apple partition map")?;
+        let mut found = None;
+        for i in 1..=entries {
+            let e = disk.get(i * 512..(i + 1) * 512).filter(|e| e.starts_with(b"PM")).ok_or("a short Apple partition map")?;
+            if e[48..].starts_with(b"Apple_HFS\0") {
+                found = Some((be32(e, 8) * 512, be32(e, 12) * 512));
+                break;
+            }
+        }
+        found.ok_or("the Apple partition map has no Apple_HFS partition")?
+    } else {
+        let entry = disk.get(0x1ce..0x1de).ok_or("the disk has no master boot record")?;
+        let start = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize * 512;
+        (start, u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize * 512)
+    };
+    if start + count > disk.len() {
+        return Err("the volume runs past the end of the disk".into());
+    }
+    Ok(start..start + count)
+}
+
+/// Deletes a file from a disk image's volume by its volume path, as a host with the volume mounted would, freeing
+/// its blocks. Names match without regard to case.
+pub fn remove_file(disk: &mut [u8], path: &str) -> Result<(), String> {
+    let range = volume_range(disk)?;
+    let hfs = disk.starts_with(b"ER");
+    let part = &mut disk[range];
+    if !hfs {
+        let fs = fatfs::FileSystem::new(io::Cursor::new(part), fatfs::FsOptions::new())
+            .map_err(|e| format!("MBR entry 1 is not a FAT volume: {e}"))?;
+        fs.root_dir().remove(path).map_err(|e| format!("{path}: {e}"))?;
+        return fs.unmount().map_err(|e| e.to_string());
+    }
+    use disk_core::filesystem::EditableFilesystem;
+    let size = part.len() as u64;
+    let mut fs = fs_mac::hfsplus::HfsPlusFilesystem::open_sized(io::Cursor::new(part), 0, Some(size))
+        .map_err(|e| format!("Apple_HFS is not an HFS+ volume: {e}"))?;
+    fs.prepare_for_edit().map_err(|e| e.to_string())?;
+    let mut parent = fs.root().map_err(|e| e.to_string())?;
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let mut entry = parent.clone();
+    for (i, part) in parts.iter().enumerate() {
+        let found = fs.list_directory(&entry).ok().and_then(|kids| kids.into_iter().find(|k| k.name.eq_ignore_ascii_case(part)));
+        let found = found.ok_or_else(|| format!("{path}: not found"))?;
+        if i + 1 < parts.len() {
+            entry = found;
+        } else {
+            parent = entry.clone();
+            entry = found;
+        }
+    }
+    if !entry.is_file() {
+        return Err(format!("{path}: not a file"));
+    }
+    fs.delete_entry(&parent, &entry).map_err(|e| format!("{path}: {e}"))?;
+    fs.sync_metadata().map_err(|e| e.to_string())
 }
 
 /// Copies every file and folder on a disk image's volume into `out`, creating it, as a mounted player would show
@@ -95,7 +193,28 @@ pub fn export(disk: &[u8], out: &Path) -> Result<usize, String> {
         }
         Ok(n)
     }
-    walk(&volume(disk)?.root_dir(), out)
+    fn walk_hfs(fs: &mut HfsVolume, dir: &disk_core::entry::FileEntry, out: &Path) -> Result<usize, String> {
+        std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+        let mut n = 0;
+        for e in fs.list_directory(dir).map_err(|e| e.to_string())? {
+            let path = out.join(&e.name);
+            if e.is_directory() {
+                n += walk_hfs(fs, &e, &path)?;
+            } else if e.is_file() {
+                let bytes = fs.read_file(&e, usize::MAX).map_err(|err| format!("{}: {err}", e.name))?;
+                std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+    match volume(disk)? {
+        Volume::Fat(fs) => walk(&fs.root_dir(), out),
+        Volume::Hfs(mut fs) => {
+            let root = fs.root().map_err(|e| e.to_string())?;
+            walk_hfs(&mut fs, &root, out)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -110,6 +229,7 @@ mod tests {
             volume_mib: 0,
             files: Vec::new(),
             database: None,
+            format: DiskFormat::Fat32,
         };
         assert!(build(&opts).volume == build(&opts).volume);
     }
@@ -122,11 +242,31 @@ mod tests {
             volume_mib: 0,
             files: vec![("RainbOS/hello.txt".into(), b"hello, player\n".to_vec())],
             database: None,
+            format: DiskFormat::Fat32,
         };
         let disk = disk::image(&build(&opts).volume);
         assert_eq!(read_file(&disk, "RainbOS/hello.txt").unwrap(), b"hello, player\n");
         assert_eq!(read_file(&disk, "rainbos/HELLO.TXT").unwrap(), b"hello, player\n");
         assert!(read_file(&disk, "RainbOS/heap.txt").unwrap_err().contains("RainbOS/heap.txt"));
+    }
+
+    #[test]
+    fn rm_deletes_a_file_from_either_format_and_leaves_the_rest() {
+        for format in [DiskFormat::Fat32, DiskFormat::Hfs] {
+            let opts = ImageOptions {
+                library: library::Options { tracks: 5, seed: 1, ..library::Options::default() },
+                cluster_bytes: 4096,
+                volume_mib: 0,
+                files: vec![("RainbOS/ext/custom-eq.rbx".into(), b"rbx".to_vec()), ("RainbOS/ext/hold-menu.rbx".into(), b"hm".to_vec())],
+                database: None,
+                format,
+            };
+            let mut disk = disk::image_as(format, &build(&opts).volume);
+            remove_file(&mut disk, "rainbos/ext/CUSTOM-EQ.RBX").unwrap();
+            assert!(read_file(&disk, "RainbOS/ext/custom-eq.rbx").is_err(), "{format:?}");
+            assert_eq!(read_file(&disk, "RainbOS/ext/hold-menu.rbx").unwrap(), b"hm", "{format:?}");
+            assert!(remove_file(&mut disk, "RainbOS/ext/custom-eq.rbx").is_err(), "{format:?}");
+        }
     }
 
     #[test]
@@ -137,6 +277,7 @@ mod tests {
             volume_mib: 0,
             files: vec![("RainbOS/hello.txt".into(), b"hello\n".to_vec())],
             database: None,
+            format: DiskFormat::Fat32,
         };
         let built = build(&opts);
         let dir = std::env::temp_dir().join(format!("testlib-export-{}", std::process::id()));
@@ -179,6 +320,7 @@ mod tests {
             volume_mib: 0,
             files: Vec::new(),
             database: None,
+            format: DiskFormat::Fat32,
         };
         let built = build(&opts);
         let disk = disk::image(&built.volume);
@@ -217,6 +359,7 @@ mod tests {
             volume_mib: 0,
             files: Vec::new(),
             database: None,
+            format: DiskFormat::Fat32,
         };
         let built = build(&opts);
         let disk = disk::image(&built.volume);
@@ -256,6 +399,7 @@ mod tests {
             volume_mib: 0,
             files: Vec::new(),
             database: None,
+            format: DiskFormat::Fat32,
         };
         let built = build(&opts);
         let disk = disk::image(&built.volume);

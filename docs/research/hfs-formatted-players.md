@@ -289,3 +289,6 @@ rainbow-emu --firmware build/ext-memory/area.bin --disk apm.img --board 0x50013 
 
 and read `RainbOS/load.txt` from `out.img` after `hdiutil attach -readonly -nomount` and a read-only mount of its
 `Apple_HFS` slice. testlib writing an APM and HFS+ disk itself would make this part of the test suites.
+
+Since ticket 0200 it does: `testlib --format hfs`, or `RAINBOW_DISK_FORMAT=hfs` for every suite, builds this
+layout with a non-journaled volume, and `testlib cat` reads the volume back.
