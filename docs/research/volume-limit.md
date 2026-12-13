@@ -47,7 +47,7 @@ Confidence is **V** (verified by disassembly, emulator run or both), **I** (infe
 | Step | Code | Does |
 |---|---|---|
 | 1 | Now Playing's wheel | moves a requested level from 0 to 256, about 1.7 a wheel step, whatever the ceiling (V, emulator) |
-| 2 | `0xa9d50(audio, level, balance, force)` | `[audio]` is the preferences object; clamps the level to `0xb48` through the getter `0x7048c`, the balance to 0 to 100; returns unless the level, the balance or `force` changed; stores them at `audio + 0x2770` and `+0x2774` |
+| 2 | `0xa9d50(audio, level, balance, force)`, reached from the wheel through `0xa9d30` | `[audio]` is the preferences object; clamps the level to `0xb48` through the getter `0x7048c`, the balance to 0 to 100; returns unless the level, the balance or `force` changed; stores them at `audio + 0x2770` and `+0x2774` |
 | 3 | `0xa86ec`, which tail-calls `0x43dd0` | the gain: `level x |1 + adj / 255|`, clamped to 0 to 512, with `adj` the signed half-word at `[track + 0x20] + 0x7c`; then the balance split, left in the low half and right in the high half |
 | 4 | `0xa9e04` or `0xdce70` | `gain >> 17`, the right channel halved (`0xdce70` also clamps it to 127), to `0x14f960` |
 | 5 | `0x14f960` | posts command `0x24` with the value to the codec driver's queue (`0xab780`) |
@@ -172,6 +172,14 @@ are unchanged. The extension can store an impossible value, `0xffff`, in the cac
 `0xa9d30(audio, [audio + 0x2770], [audio + 0x2774], 1)`, which goes through the whole path with `force` set, so the
 write passes the clamp (V, ticket 0208: the write comes 0.4 ms after Select's release). Raising the limit changes nothing until the wheel
 moves, as ipod-enhanced does (R), so a raised limit never makes the music jump louder.
+
+Which entry: `0xa9d30` is a wrapper with one caller, `0xa88b4`, the volume change a wheel turn on Now Playing makes
+(V: the emulator's breakpoint on `0xa9d50` hits with `lr = 0xa9d3c` while the wheel turns). It calls `0xa9d50` with
+the same arguments, then `0xe1fc4(audio)`, which 15 of Apple's audio operations call after they change the player's
+state: it sets bit 1 of `audio + 0x2764`, clears `+0x276c` and refreshes `+0x2789` from the preferences (V for the
+stores, I that it is Apple's "state changed" step). `0xa9d50` alone is what play start uses (`lr = 0xa9284`). The
+extension calls `0xa9d30`, `apple_volume_set` in `sdk/apple.ld`, so that a limit change leaves the audio object as a
+wheel step would; `0xa9d50` alone would set the gain the same way but skip that step.
 
 ## The EQ fix and Custom EQ
 

@@ -295,4 +295,5 @@ site_codec_write     = 0x16047c; /* 0x160478(driver, register, value) has pushed
                                     may change; on every write, from any of its 31 callers; mov r5, r0 */
 apple_volume_set     = 0xa9d30;  /* (audio, level, balance, force): clamps the level to the ceiling and the balance
                                     to 0 to 100 and, if either changed or force is set, stores them and sends the
-                                    codec driver the gain, as turning the wheel on Now Playing does */
+                                    codec driver the gain, as turning the wheel on Now Playing does: 0xa9d50,
+                                    then 0xe1fc4, Apple's step after a change to the player's state */
