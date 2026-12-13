@@ -4,6 +4,11 @@
 > running it in `rainbow-emu` with ticket 0048's audio probe, poking RAM and reading the codec's input cache.
 > Nothing was written to a player and no extension was built. The design is a recommendation for the product owner;
 > the firmware decisions belong in [the RainbOS 4G firmware spec](../specs/rainbos-4g-firmware.md).
+>
+> Ticket 0208 built the extension and settled the open items in rainbow-emu on 2026-12-13, with a model of the
+> WM8975's headphone gain; see [Settled in the emulator](#settled-in-the-emulator-ticket-0208). It corrected three
+> things here: Apple's top is `0x7b`, not `0x7c`; the EU flag is `sysinfo`'s `PolicyFlags`; and the bar is drawn to
+> `+0x184c`.
 
 Answers ticket 0203. Builds on [the audio path and EQ](audio-path-and-eq.md), [Settings items](settings-items.md),
 [menus, strings and settings](menus-strings-settings.md) and [other PortalPlayer projects](other-portalplayer-projects.md).
@@ -56,8 +61,9 @@ the left without. No `R28` or `R29` write appears with nothing in the dock (V).
 
 The headphone register is in 1 dB steps, with `0x79` at 0 dB and `0x7f` at +6 dB (Wolfson's register description,
 I). Step 7 makes the codec input `v` worth 59/121 dB, so the requested level is 0.244 dB a unit: the volume bar is
-linear in decibels. Full volume, level 256 and `v` 128, is `0x7c`, +3 dB; the EU ceiling, 216, is `0x72`, 10 dB
-lower (V for the arithmetic, I for the decibels).
+linear in decibels. Full volume is `0x7b`, +2 dB: level 256 gives `v` 128, but the driver's input is clamped to 127
+(`0xdce70`), and the emulator's codec log shows `0x7b` at the top of the wheel. The EU ceiling, 216, is `0x72`, 9 dB
+lower (V for the arithmetic and the log, I for the decibels).
 
 Other paths reach step 7 too: `0x14a7a4(driver, trim)` sets the trim and the force word and resends both modes
 from their caches, and `0x13408c` and `0x14adb8` resend the cached headphone value (V for the calls, I for when they
@@ -66,8 +72,12 @@ run). A cap in step 8 covers all of them.
 ## Apple's ceiling (V)
 
 `0xb5408` runs in the preferences constructor (`0x8db08`). It loads Preferences (`0x8d9b8`, `0xb7d28`), then
-stores 256 at `+0xb48`, or 216 when `0x799e8` returns 1: bit 0 of the word at `[0x1039da34] + 0x138`. The 5.5G's
-equivalent is a device-information flag that iPod5.5Firm's `volume-unlimit` clears (R). The word lies past the
+stores 256 at `+0xb48`, or 216 when `0x799e8` returns 1: bit 0 of the word at `0x1039da34 + 0x138`. `0x147cf4`
+copies the boot loader's `sysinfo` record, up to `0x184` bytes, to `0x1039da34` (V), so the word is `sysinfo + 0x138`,
+which iPodLinux's loader names `PolicyFlags` (R). The 5.5G's equivalent is a device-information flag that
+iPod5.5Firm's `volume-unlimit` clears (R). rainbow-emu wrote `sysinfo` only up to the board revision at `+0x128`, so
+the word was RAM's fill, `0x2d2d2d2d`, whose bit 0 made the emulator an EU player; ticket 0208 gave it
+`--policy-flags` to set the word. The word lies past the
 Preferences mirror (`+8` to `+0xb44`), so it is never saved and is set afresh at each start. Two functions read it
 through `0x7048c`: the volume setter `0xa9d50`, and `0x8ccb8`, which copies it to the interface object's `+0x184c`
 at start-up.
@@ -84,13 +94,15 @@ the preferences object was at `0x11f428ec`, so the ceiling at `0x11f43434`:
 So the ceiling caps the output wherever it is set, and the wheel's request goes on to 256 above it: 80 steps
 down from the top give the same 57 under either ceiling. Above the ceiling the wheel turns with no change in
 sound, a dead band of about 24 steps at 216 and 75 at 128. EU units have the same band (I, same code). With 128
-the bar still drew full after 30 steps down; how the bar's scale follows `+0x184c` was not settled.
+the bar still drew full after 30 steps down. Ticket 0208 settled the bar: it draws the request, capped at `+0x184c`,
+as a part of `+0x184c` (V, below).
 
 ## What the ceiling misses (V, I)
 
 - **The track's volume adjustment.** Step 3 multiplies the clamped level by `1 + adj / 255`, so a track at +100%
-  doubles it. The scale is in decibels, so doubling the level adds 0.244 dB for each unit of level: +31 dB at half
-  volume, held only by the codec's `0x7f`. The importer `0xb69c0` copies the field from the iTunesDB (V for the
+  doubles it. The scale is in decibels, so doubling the level adds 0.244 dB for each unit of level: +30 dB at half
+  volume, held only by the driver's clamp of its input to 127, `0x7b`. In the emulator a +100% track at the
+  first-boot volume plays at `0x72` instead of `0x58`, and one at -50% at `0x4a` (V, ticket 0208). The importer `0xb69c0` copies the field from the iTunesDB (V for the
   copy; I that it is iTunes' Volume Adjustment, from the range and the division by 255).
 - **The trim.** `0x10412f0c` is added in codec steps after the level, and `0x14a7a4` sets it; nothing calls
   `0x14a7a4` directly, so its source was not found. Whether 3.1.1's Sound Check works through it, or through the
@@ -136,17 +148,17 @@ The limit is a position on the volume bar. The bar is linear in decibels, so 5% 
 
 | Limit | Level | `v` | Headphone register | From full volume |
 |---|---|---|---|---|
-| Off | 256 (216 on EU units) | 128 | `0x7c`, up to `0x7f` with a boosted track | 0 dB |
-| 95% | 243 | 121 | `0x79` | -3 dB |
-| 90% | 230 | 115 | `0x76` | -6 dB |
-| 85% | 217 | 108 | `0x72` | -10 dB, the EU ceiling |
-| 80% | 204 | 102 | `0x6f` | -13 dB |
-| 75% | 192 | 96 | `0x6c` | -16 dB |
-| 70% | 179 | 89 | `0x69` | -19 dB |
-| 65% | 166 | 83 | `0x66` | -22 dB |
-| 60% | 153 | 76 | `0x63` | -25 dB |
-| 55% | 140 | 70 | `0x60` | -28 dB |
-| 50% | 128 | 64 | `0x5d` | -31 dB |
+| Off | 256 (216 on EU units) | 127 (108) | `0x7b` (`0x72`), a boosted track too | 0 dB |
+| 95% | 243 | 121 | `0x79` | -2 dB |
+| 90% | 230 | 115 | `0x76` | -5 dB |
+| 85% | 217 | 108 | `0x72` | -9 dB, the EU ceiling |
+| 80% | 204 | 102 | `0x6f` | -12 dB |
+| 75% | 192 | 96 | `0x6c` | -15 dB |
+| 70% | 179 | 89 | `0x69` | -18 dB |
+| 65% | 166 | 83 | `0x66` | -21 dB |
+| 60% | 153 | 76 | `0x63` | -24 dB |
+| 55% | 140 | 70 | `0x60` | -27 dB |
+| 50% | 128 | 64 | `0x5d` | -30 dB |
 
 The register column is Apple's step 7 with no trim. On an EU unit the limits from 85% up still cap boosted tracks,
 though the wheel already stops at 85%. A limit in percent bounds the iPod's output, not the sound level: that
@@ -158,7 +170,7 @@ Lowering the limit has to reach the codec while a song plays, with the wheel unt
 harder: step 7 writes nothing when the left input equals the cache, and step 2 nothing when the level and balance
 are unchanged. The extension can store an impossible value, `0xffff`, in the cache half-word `0x1039052e` and call
 `0xa9d30(audio, [audio + 0x2770], [audio + 0x2774], 1)`, which goes through the whole path with `force` set, so the
-write passes the clamp (I; the emulator ticket must check it). Raising the limit changes nothing until the wheel
+write passes the clamp (V, ticket 0208: the write comes 0.4 ms after Select's release). Raising the limit changes nothing until the wheel
 moves, as ipod-enhanced does (R), so a raised limit never makes the music jump louder.
 
 ## The EQ fix and Custom EQ
@@ -185,8 +197,8 @@ the cut. Another reason to leave the samples alone.
 
 The list is the recommendation: it needs nothing new in the core and makes each level audible before leaving.
 The row shows the value from `register_value`, so it shows no arrow (the core answers no `'BMap'`), as Settings
-items with a value do. In the list, the chosen level's row is marked; whether the font draws a check mark or the
-row needs another mark is for the emulator ticket. A combination lock, as Apple's Video has (R), is left out:
+items with a value do. In the list, the chosen level's row is marked with U+221A, which Apple's font draws as the
+check mark of Mac menus; it has no U+2713, which draws nothing (V, ticket 0208). A combination lock, as Apple's Video has (R), is left out:
 anyone with a computer can delete the extension or its file.
 
 ## How it is stored
@@ -205,7 +217,7 @@ spin the disk up each time. As in the core, nothing is written on FireWire or US
 holds until the next restart.
 
 Reset All Settings leaves the limit, as in ipod-enhanced and Pixo Plus (R). The product owner may prefer that reset
-clears it; that needs a hook on Apple's reset.
+clears it; that needs a hook on Apple's reset. Ticket 0208 built it this way and leaves the choice open.
 
 ## Extension or core
 
@@ -222,9 +234,8 @@ since one site takes one hook.
    `0x30` or more and above the limit's register, write the limit's register in their place. With the limit Off
    the handler returns at once.
 3. At start-up and on each change: Apple's ceiling `+0xb48` becomes the smaller of Apple's value and the limit's
-   level, and the interface's `+0x184c` the same. The routes to those objects, `0x70290()` then `+0x124`, or
-   `0x5d4e4(0x64a48(0x3300), 0x3300)` then `+0x18` (R, ipod-enhanced), are for the emulator ticket to check. If a
-   lowered limit is above Apple's EU ceiling, Apple's stays.
+   level, and the interface's `+0x184c` the same. The interface object is the word at `0x1041f138`, and its `+0x18`
+   the preferences object (V, ticket 0208). If a lowered limit is above Apple's EU ceiling, Apple's stays.
 4. Lowering the limit with music playing goes through the cache and `0xa9d30` (above). Raising it waits for the wheel.
 5. Settings > Volume Limit after EQ, showing Off or the percent; a list of Off and 95% to 50%; Select applies,
    Menu goes back and saves.
@@ -282,13 +293,66 @@ The emulator does not model the codec's analog side, a dock or real I2C timing. 
 - **iPod5.5Firm** (GPL, notes only, R) removes the EU ceiling on the 5.5G by clearing its flag, and keeps Apple's
   own Volume Limit. It shows the same split as here: a ceiling chosen at start-up from one bit.
 
+## Settled in the emulator (ticket 0208)
+
+Ticket 0208 built the design as the `volume-limit` extension (rainbos-extensions), with the site `site_codec_write`
+and `apple_volume_set` in `sdk/apple.ld`. To see the analog gain, rainbow-emu now models the WM8975's headphone gain
+from `R02` and `R03` (the update bit's latch, mute below `0x30`, 1 dB steps from `0x79` at 0 dB, R15's reset to
+0 dB) and writes a second recording of what the headphones get, each sample times its gain as 32-bit float, and a
+log of every codec register write. testlib writes tracks with a volume adjustment (`--volume`) and full-scale tones
+(`--full-scale`). The emulator runs below used the stock image and the RainbOS core on testlib disks of 1 kHz tones.
+
+**The I2C data word.** 3.1.1 packs up to four bytes of a write into the word at I2C `+0x0c`, the first in the low
+byte (`0x1609a4` to `0x1609c8`). rainbow-emu kept only the low byte, so the codec got the register and never the
+value; it now takes all four. 0048's `vol-i2c.txt` already showed the packed words, such as `0x5804` for `R02 = 0x58`.
+
+**The routes to Apple's objects (V).** The interface object is the word at `0x1041f138`, which `0xf4560` stores at
+step 7,574,756 of a boot, before the parse driver starts (7,684,432) and so before the extensions load. Its `+0x18`
+is the preferences object (`0x11f428ec`, as 0203 found), `+0x1c` the music manager and `+0x184c` the bar's copy of
+the ceiling. The preferences object's `+4` is the audio object, whose `+0` is the preferences object again. The word
+at `0x1041b4dc` also holds the manager, but only from step 9,007,167, after the extensions load. 0203's routes,
+`0x70290()` then `+0x124` and `0x5d4e4(0x64a48(0x3300), 0x3300)` then `+0x18`, were not needed.
+
+**When Apple first writes the headphone gain (V).** Not at start-up: the codec log of a boot shows the reset (R15)
+and the other set-up writes at 23 ms, and the first `R02` and `R03` only when a song starts, `0x58` and `0x1d8` at
+the first-boot level, 108. `0x14fae0` runs once early in boot (step 1,849,990, from `0x13408c`) with input `0x2f`,
+but its cache makes it write nothing. The preferences constructor `0xb5408` sets the ceiling at step 7,382,590,
+before the extensions load, and `0x8ccb8` copies it to `+0x184c` at step 17,182,995, after. So an extension that
+lowers `+0xb48` in `rainbos_init` gets the bar's copy for free, and its hook caps the first write.
+
+**The bar's scale (V).** With the ceiling poked to 128 and `+0x184c` left at 216, the wheel turned to the top drew a
+full bar; with `+0x184c` then set to 128, the bar stayed full for 30 positions down and was about half full 60
+positions further. The bar draws the wheel's request, capped at `+0x184c`, as a part of `+0x184c`, and the request
+runs on to 256 whatever either holds. The extension sets `+0x184c` to the limit's level with the ceiling, so the bar
+is full at the limit, as it is at 216 on an EU player.
+
+**A lower limit reaches a playing song (V).** With a +100% track at the top of the wheel, Apple's level after the
+ceiling, 179, still gives the driver 127, the same input as before, so without the spoiled cache nothing would be
+written. With it, choosing 70% wrote `R02 = 0x69` and `R03 = 0x1e9` 100.4 ms after the press began, 0.4 ms after
+Select's release, which the list chooses on. Choosing Off afterwards wrote nothing; the headphones stayed at `0x69`.
+
+**The levels (V).** At the top of the wheel, a 0 dBFS tone reached the headphones at -1.01 dB RMS with Off, +2 dB
+for `0x7b` less the sine's 3.01 dB; at 90%, 70% and 50%, -6.01, -19.01 and -31.01 dB, each exactly the table's
+register. A +100% track passed Apple's ceiling without the limit (`0x72` at the first-boot level) and played at
+`0x69` under 70% at the first-boot level and at the top; a -50% track played at `0x53`, half the limit's level, not
+`0x5c`, half the top. As an EU player, Off and 90% played at Apple's `0x72` and 70% at `0x69`. Across a pause, a
+play, the next track and a restart, no write passed the limit. With Off the codec
+log of a play, a pause, a play and the next track equalled stock's write for write. While the wheel turns it need
+not: on an HFS+ disk the Off run skipped stock's `0x5c` on the way up and wrote `0x5d`, because how many of the
+wheel's steps reach the codec depends on timing, which any extension shifts; both ended at `0x7b`. The I2S output was
+the same sample for sample with and without the limit at 50%, under Flat, R & B and Custom EQ.
+
+**The files (V).** Choosing 70% wrote `RainbOS\vollim0.set`, generation 1; the next boot read 70% and its change to
+50% went to `vollim1.set`, generation 2, leaving the first. A good `vollim0.set` with a torn `vollim1.set` (12 bytes)
+read as 70%; two damaged files read as Off and `load.txt` said so.
+
 ## Not settled
 
-1. Whether the cache trick and `0xa9d30` apply a lowered limit to a playing song.
-2. How the Now Playing bar's scale follows `+0x184c`, and the routes to the preferences and interface objects.
-3. Where the trim comes from, and how 3.1.1 applies Sound Check.
-4. Which registers mode 3 writes, and whether the dock's line out is mode 3.
-5. When Apple first writes the headphone gain after start-up, and whether that is before the extensions load.
+1. Where the trim comes from, and how 3.1.1 applies Sound Check. The cap covers both either way.
+2. Which registers mode 3 writes, and whether the dock's line out is mode 3. The emulator never wrote them.
+3. Whether Reset All Settings should clear the limit: the product owner's call.
+4. Everything [On the player](#on-the-player) lists: the emulator's codec model has no analog side, no zero cross and
+   no dock.
 
 ## Method
 
@@ -297,3 +361,9 @@ Static work used capstone over the stock image from `~/ipod-research`, with 0048
 `poke` changed the ceiling, `turn` moved the wheel and `peek:0x1039052c` read the codec's cached inputs. The I2C
 writes are decoded from 0048's `runs/vol-i2c.txt`. Scratch files were in `~/ipod-research/4g-mono/work/0203/` and
 are deleted.
+
+Ticket 0208 used rainbow-emu's codec log and headphone recording, its `examples/break_log.rs` (`--break` with
+`--mem`, `--watch`, `peek`, `poke` and `shot`) for the object routes, the boot order and the bar, and a `peek` of
+static RAM at 150 ms searched for words holding the objects' addresses. The extension's test,
+`volume-limit/test_volume_limit.py` in rainbos-extensions, makes the measurements above. Scratch files were in
+`~/ipod-research/4g-mono/work/0208/` and are deleted.

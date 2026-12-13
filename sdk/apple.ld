@@ -284,3 +284,15 @@ site_notes_text      = 0x72358;  /* 0x5004's getter: r7 the description's string
                                     provider; mov r0, r7 */
 site_music_tick      = 0xd1c58;  /* 0xd1c3c, the browse object's music tick while something plays, about twice a
                                     second on any screen: r4 the browse object; ldrb r0, [r5, #0x91c] */
+
+/* Volume Limit, ticket 0208 (docs/research/volume-limit.md). The codec driver writes each WM8975 register through
+   0x160478, which keeps a shadow of registers below 0x2b at driver + 0x68; the driver's bytes + 0xa and + 0xb name
+   the headphone gain registers, 2 and 3, and + 0x29 and + 0x2a the line out's. The audio object, preferences + 4,
+   holds the requested level at + 0x2770 and the balance at + 0x2774; [audio] is the preferences object, whose
+   + 0xb48 is Apple's volume ceiling, 256 or 216 (EU). */
+site_codec_write     = 0x16047c; /* 0x160478(driver, register, value) has pushed: r0 the codec driver, r1 the
+                                    register, r2 the 9-bit value it is about to send over I2C and keep, which a hook
+                                    may change; on every write, from any of its 31 callers; mov r5, r0 */
+apple_volume_set     = 0xa9d30;  /* (audio, level, balance, force): clamps the level to the ceiling and the balance
+                                    to 0 to 100 and, if either changed or force is set, stores them and sends the
+                                    codec driver the gain, as turning the wheel on Now Playing does */
