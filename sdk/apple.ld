@@ -44,6 +44,12 @@ apple_function_artists_click = 0x83d;  /* Artists' handler for (3, 0x6f), a clic
 apple_function_artists_2_6f  = 0x83e;  /* Artists' handler for (2, 0x6f) */
 apple_function_artists_3_10  = 0x83f;  /* Artists' handler for (3, 0x10) */
 apple_function_audiobooks    = 0x812;  /* Music > Audiobooks, the item's action */
+apple_function_now_playing   = 0x7dc;  /* opens Now Playing */
+apple_function_time_bar      = 0x7ee;  /* Now Playing's Select after the rating: the time bar */
+apple_function_show_notes    = 0x853;  /* the podcast show notes' step */
+apple_function_notes_screen  = 0x854;  /* the show notes screen's on-enter handler */
+apple_function_notes_select  = 0x855;  /* Select on the show notes */
+apple_member_podcast_test    = 0x139;  /* the browse object's member that tests for a playing podcast */
 
 /* Natives of the screen controller G[0x99d], the list G[0x99e] and the browse object G[0x9ad], called with their
  * C object as this. Keys are a phase and a code, the RAINBOS_KEY_ names in rainbos.h: (3, 0x6e) is releasing Menu
