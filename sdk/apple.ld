@@ -24,7 +24,8 @@ apple_free           = 0xd9a50; /* (block) */
 apple_new_function   = 0x12e894; /* (0, C entry, nargs, flags, scope, tagged ID) -> a function object or 0 */
 apple_store_ref      = 0xe7658;  /* (slot, value): stores a VM value, releasing the old one and retaining the new */
 
-/* The script engine's globals, and calling bytecode from C. The word at 0x1041bab4 holds the scope. */
+/* The script engine's globals, and calling bytecode from C. The word apple_script_scope holds the scope. */
+apple_script_scope   = 0x1041bab4; /* a word: the scope apple_find_global and apple_call take */
 apple_find_global    = 0x94bd0;  /* (scope, tagged ID, &slot): slot holds nil first and gets the global with a
                                     reference the caller releases; a native's C object is at [slot + 0x2c] with
                                     bit 0 set */
@@ -43,6 +44,8 @@ apple_on_enter       = 0x1b924;  /* (controller, handler) */
 apple_on_return      = 0x1ba9c;  /* (controller, handler): runs when the next screen is pushed over the screen
                                     showing, before that screen's on-enter; Apple's 0x79e restores Play's keys */
 apple_list_header    = 0x1bad8;  /* (list, view) shows the header view above a list */
+apple_list_view      = 0x1b9d0;  /* (list, view): the list's member 0x98, which shows the view as the list's content,
+                                    as About's 0x76f does with its text 0x2633 */
 apple_artists_count  = 0xe0498;  /* (browse): member 0xfc, sets the Artists list's row count from its table */
 apple_browse_mode    = 0xe2dac;  /* (browse, 1): the browse object's member 0xfb, as Artists' on-enter calls it */
 
@@ -105,6 +108,7 @@ apple_list_select    = 0xc60ac;  /* (list view, row) highlights the row and redr
    highlighted row, + 0x9c and + 0xa0 its first row and row count, + 0xa4 the way it last moved, + 0xe4 its wheel
    accelerator. The accelerator: + 0xc the multiplier, doubled every 350 ms of fast turning up to 16, + 0x10 the last
    movement times the multiplier, + 0x18 the wheel positions to a row, 5, + 0x28 the slowest speed it accelerates. */
+apple_list_vtable    = 0x29030;  /* the list view's vtable, the word at the start of each list view */
 site_list_wheel      = 0x86700; /* the list wheel handler 0x86670 has turned the wheel's movement into rows after
                                    acceleration: r4 the list, r5 the rows to move, signed, r6 the wheel's speed, the
                                    time a position has taken of late in microseconds; cmp r5, #0 */
@@ -133,6 +137,10 @@ apple_gc_done        = 0x102318; /* (gc, 0) */
 /* Album art, ticket 0079. Files: seek's whence is -1 from the start, 0 from the current position, 1 from the end, as
    Apple's own callers use it. Drawing: copybits takes its last four arguments on the stack. */
 apple_seek           = 0xa3588;  /* (fd, offset, whence) -> the new position, or a negative error */
+apple_mkdir          = 0xa2fe0;  /* (vol, path, notify) -> 0, -22 when the folder is there, or another negative
+                                    error; Apple passes notify 1 before it writes a file into a folder that may be
+                                    missing (0x30008), and 0 at 0xe73c0 */
+apple_heap_free      = 0x103ca088; /* a word: the free bytes of Apple's heap, which the core's heap report reads */
 apple_copybits       = 0xd6f6c;  /* (src bitmap, dst bitmap, src rect, dst rect, colour, colour, mode, clip rect):
                                     rects are {top, left, bottom, right}; a bitmap is {base, rowbytes, depth,
                                     shift, top, left, bottom, right}; mode 0 copies. Pushes what it drew to the LCD
@@ -158,7 +166,8 @@ site_event           = 0x7cdf0; /* a task's event loop has received an event, th
 
 /* Gapless playback, ticket 0077, on the findings of ticket 0049 (docs/research/gapless-between-tracks.md). The
    engine runs on the COP; its object holds the output queue at + 0x2e80 and, from + 0x1000, the command byte at
-   + 0x314 and its arguments from + 0x318. */
+   + 0x314 and its arguments from + 0x318. The word apple_preferences holds the preferences object. */
+apple_preferences    = 0x103c99a8; /* a word: the preferences object, whose + 4 is the audio object */
 apple_ring_empty     = 0x12c970; /* (queue) -> 1 when the output ring holds nothing */
 apple_engine_wait    = 0x129614; /* (engine) one wait step of the end-of-file drain 0x116e94 */
 apple_ring_count     = 0x12354c; /* (ring, &slots): the slots the output ring holds, the ring at the queue's + 0x60 */
@@ -177,6 +186,8 @@ site_gl_play_stop    = 0x116e30; /* the play command's stop 0x116e0c tests the r
 site_gl_output_mode  = 0x116000; /* the track set-up is about to call 0x113090(output, r1, 2); ldr r0, [r4, #0xe80] */
 site_gl_ring_setup   = 0x14ceec; /* 0x14ce68 is about to call the ring set-up 0x14dcd4 with the slot stride r5; its
                                     caller at [sp, #28]; mov r3, r5 */
+apple_ring_setup_from_track = 0x11640c; /* 0x14ce68's return address in the track set-up, the caller
+                                    site_gl_ring_setup finds at [sp, #28] when the track set-up called it */
 site_gl_track_start  = 0x116480; /* the track set-up is about to zero the decoder-output counters at engine r5 +
                                     0x1948; mov r0, r5 */
 site_gl_track_started = 0x11648c; /* the track set-up marks the output stopped, r8 the engine + 0x1000;
@@ -282,6 +293,15 @@ site_notes_length    = 0x722b0;  /* 0x5002's getter: r5 the length's string obje
                                     mov r0, r5 */
 site_notes_text      = 0x72358;  /* 0x5004's getter: r7 the description's string object, provider + 0x4c, r4 the
                                     provider; mov r0, r7 */
+/* Script words Lyrics rewrites, by address: each is bytecode, not an instruction, so none is a site. 0x7fb's push
+   of script 0x7ee has its operand at the start of apple_script_rating_done; 0x855's podcast test, "3b 09 ad 35 01
+   39", fills apple_script_notes_test and half the next word; 0x856's push of the timer's script, "3b 08 55", spans
+   apple_script_notes_timer and the next word. */
+apple_script_rating_done = 0x1b9818;
+apple_script_notes_test = 0x1bb5d4;
+apple_script_notes_test_next = 0x1bb5d8;
+apple_script_notes_timer = 0x1bb63c;
+apple_script_notes_timer_next = 0x1bb640;
 site_music_tick      = 0xd1c58;  /* 0xd1c3c, the browse object's music tick while something plays, about twice a
                                     second on any screen: r4 the browse object; ldrb r0, [r5, #0x91c] */
 
@@ -290,6 +310,10 @@ site_music_tick      = 0xd1c58;  /* 0xd1c3c, the browse object's music tick whil
    the headphone gain registers, 2 and 3, and + 0x29 and + 0x2a the line out's. The audio object, preferences + 4,
    holds the requested level at + 0x2770 and the balance at + 0x2774; [audio] is the preferences object, whose
    + 0xb48 is Apple's volume ceiling, 256 or 216 (EU). */
+apple_interface      = 0x1041f138; /* a word: the interface object, whose + 0x18 is the preferences object and
+                                    + 0x184c the ceiling Now Playing's volume bar is drawn to */
+apple_codec_hp_cache = 0x1039052e; /* a halfword: the codec driver's last left input to the headphone gain, 0x14fae0
+                                    mode 2, which writes nothing while the input equals it */
 site_codec_write     = 0x16047c; /* 0x160478(driver, register, value) has pushed: r0 the codec driver, r1 the
                                     register, r2 the 9-bit value it is about to send over I2C and keep, which a hook
                                     may change; on every write, from any of its 31 callers; mov r5, r0 */
@@ -297,3 +321,18 @@ apple_volume_set     = 0xa9d30;  /* (audio, level, balance, force): clamps the l
                                     to 0 to 100 and, if either changed or force is set, stores them and sends the
                                     codec driver the gain, as turning the wheel on Now Playing does: 0xa9d50,
                                     then 0xe1fc4, Apple's step after a change to the player's state */
+
+/* Hold Menu, ticket 0081 (docs/research/hold-menu.md). Script 2120, which start-up script 1928 binds to holding
+   Menu, has its code-length half-word and first 14 code bytes in the four words from here. Bytecode, not an
+   instruction, so not a site. */
+apple_script_hold_menu = 0x1bb168;
+
+/* Custom EQ, ticket 0073 (docs/research/audio-path-and-eq.md). The EQ's filter records: Apple's 4G table of 55, the
+   word that counts them, and the word 0x154074 sets at start-up to the table the loader reads. */
+apple_eq_filters     = 0x10392e74;
+apple_eq_filter_count = 0x103925d8;
+apple_eq_filter_table = 0x1041b5b8;
+
+/* Fast RAM: 216 bytes of Apple's EQ code, to 0x400005dc, that the core's fast EQ leaves unused (core/README.md);
+   test probes use it as a mailbox. */
+apple_fast_spare     = 0x40000588;

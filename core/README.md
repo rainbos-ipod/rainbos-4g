@@ -517,6 +517,15 @@ for the core's own tests; the project's other extensions live in
 API, and calls Apple's functions by the names in [`sdk/apple.ld`](../sdk/apple.ld), the symbol file, which holds
 names and addresses only.
 
+Every Apple address an extension uses has a name in `apple.ld`, so that a port to another model changes the symbol
+file and not the extension (ticket 0226). An extension reaches a name as a symbol, `extern` in C, which the linker
+fills in, or as a constant, `APPLE_LD(name)`, which `build_ext.py` defines for every name in `apple.ld` in a header
+it writes beside the objects and includes in each source. The constant is for code that needs the number itself,
+such as a word to compare or to patch, or a call the compiler should make from an address it knows: the compiler
+can build a constant such as `0x29030` in two instructions, where a symbol always costs a literal word, so the two
+forms can make different code. rainbos-extensions' `tools/catalog.py check` refuses an Apple address written as a
+number in an extension's C or assembly.
+
 ```json
 {"name": "hello", "sources": ["hello.c"], "hooks": [{"site": "about_version_counted", "handler": "on_about_version"}]}
 ```

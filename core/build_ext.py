@@ -9,7 +9,9 @@ calls, so that calls to Apple's functions load their absolute addresses rather t
 extension lands. It links the extension twice, at two bases, and every word that differs by the distance between
 them is a relocation; any other difference is refused. Each hook names a site in the symbol file, sdk/apple.ld,
 and the builder reads the instruction the site holds from the stock binary, so the container carries it and the
-loader can check it. It writes `<name>.rbx`:
+loader can check it. Every source sees each symbol of apple.ld as a constant too, `APPLE_LD(name)`, from a header
+the builder writes beside the objects, for code that needs Apple's address as a number the compiler knows rather than
+a symbol the linker fills in. It writes `<name>.rbx`:
 
     0x00  magic "RBX1"
     0x04  u16 API major, u16 API minor
@@ -91,6 +93,13 @@ def version_trailer(manifest):
     return VERSION_MAGIC + struct.pack("<HH", *version)
 
 
+def apple_constants(path):
+    """Writes a header that gives every symbol in sdk/apple.ld as a constant, APPLE_LD(name)."""
+    names = re.findall(r"^(\w+)\s*=\s*(0x[0-9a-fA-F]+);", (SDK / "apple.ld").read_text(), re.M)
+    path.write_text("/* Made by core/build_ext.py from sdk/apple.ld. */\n#define APPLE_LD(name) APPLE_LD_##name\n"
+                    + "".join(f"#define APPLE_LD_{name} {value}u\n" for name, value in names))
+
+
 def sites():
     return {m.group(1): int(m.group(2), 16)
             for m in re.finditer(r"^site_(\w+)\s*=\s*(0x[0-9a-fA-F]+);", (SDK / "apple.ld").read_text(), re.M)}
@@ -153,10 +162,12 @@ def main():
         sys.exit(f"{a.stock} is not Apple's Firmware-4.3.1.1")
     stock = raw[STOCK_IMAGE_AT:STOCK_IMAGE_AT + STOCK_IMAGE_LEN]
 
+    constants = out / f"{name}-apple-ld.h"
+    apple_constants(constants)
     objs = []
     for src in manifest["sources"]:
         obj = out / f"{name}-{Path(src).stem}.o"
-        run(["clang", *CFLAGS, "-mlong-calls", "-I", SDK, "-c", a.extension / src, "-o", obj])
+        run(["clang", *CFLAGS, "-mlong-calls", "-I", SDK, "-include", constants, "-c", a.extension / src, "-o", obj])
         objs.append(obj)
     handlers = [h["handler"] for h in manifest.get("hooks", [])]
     (blob_a, syms), (blob_b, _) = (link(objs, out, base, name, handlers) for base in BASES)
