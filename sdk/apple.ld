@@ -50,6 +50,13 @@ apple_function_show_notes    = 0x853;  /* the podcast show notes' step */
 apple_function_notes_screen  = 0x854;  /* the show notes screen's on-enter handler */
 apple_function_notes_select  = 0x855;  /* Select on the show notes */
 apple_member_podcast_test    = 0x139;  /* the browse object's member that tests for a playing podcast */
+apple_menu_music             = 0x25ee; /* Menu: Music */
+apple_view_artists           = 0x2610; /* View: the Artists list screen */
+apple_view_albums            = 0x260f; /* View: the Albums list screen */
+apple_view_genres            = 0x2612; /* View: the Genres list screen */
+apple_view_playlists         = 0x260d; /* View: the Playlists list screen */
+apple_view_list_header       = 0x261d; /* View: the header above a list */
+apple_view_title             = 0x261f; /* View: the title element a list screen's title goes in */
 
 /* Natives of the screen controller G[0x99d], the list G[0x99e] and the browse object G[0x9ad], called with their
  * C object as this. Keys are a phase and a code, the RAINBOS_KEY_ names in rainbos.h: (3, 0x6e) is releasing Menu
