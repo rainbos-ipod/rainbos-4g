@@ -33,7 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import build  # noqa: E402
-from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import BUILD_EXT, EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
 from test_eq import AREA_BYTES, clipped, eq_script, frames, songs  # noqa: E402
 
 WORK = REPO / "build/eq-speed"
@@ -91,7 +91,7 @@ class FastEqInEmulator(unittest.TestCase):
                 raise unittest.SkipTest(f"{p} is missing; see test_e2e.py's docstring")
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, HERE / "build.py", "--stock", STOCK, "--out", WORK / "core")
-        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, CUSTOM_EQ)
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, CUSTOM_EQ)
         stock_area = WORK / "stock-area.bin"
         stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
         for p in (WORK / "base.bin", WORK / "base.bin.json"):

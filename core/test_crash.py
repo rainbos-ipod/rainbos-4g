@@ -36,7 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import symbols  # noqa: E402
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import BUILD_EXT, EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run  # noqa: E402
 
 WORK = REPO / "build/crash"
@@ -158,13 +158,13 @@ class CrashInEmulator(unittest.TestCase):
         cls.sdram_record = 0x10000000 | syms["sdram_record"]
         cls.took_over = 0x10000000 | syms["cpu_took_over"]
         for ext in (CRASH_TEST, REPO / "extensions/hello"):
-            run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, ext)
+            run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
         changed = WORK / "changed-src"
         shutil.rmtree(changed, ignore_errors=True)
         shutil.copytree(CRASH_TEST, changed)
         (changed / "extension.json").write_text((changed / "extension.json").read_text().replace('"1.0"', '"1.1"'))
         (WORK / "changed").mkdir(exist_ok=True)
-        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK / "changed", changed)
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK / "changed", changed)
 
         stock_area = WORK / "stock-area.bin"
         stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))

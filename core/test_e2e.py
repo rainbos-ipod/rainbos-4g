@@ -45,7 +45,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import BUILD_EXT, EMU, EXTENSIONS, INSTALLER, REPO, SDK, STOCK, TESTLIB  # noqa: E402
 from build import HOOKS  # noqa: E402
 from build_ext import api_version  # noqa: E402
 
@@ -99,7 +99,7 @@ HEADER = 0x30
 HOOK = 36
 FIRST_HOOK_ADDRESS_AT = HEADER + 24
 FIRST_HOOK_EXPECT_AT = HEADER + 28
-API = "{}\\.{}".format(*api_version())
+API = "{}\\.{}".format(*api_version(SDK))
 HELLO_VERSION = re.escape(json.loads((REPO / "extensions/hello/extension.json").read_text())["version"])
 # A site the core hooks: the resource lookup's exit, and the instruction stock holds there.
 CORE_SITE, CORE_SITE_STOCK = next((site, word) for site, word, stub, _ in HOOKS if stub == "hook_resource")
@@ -172,10 +172,10 @@ class CoreInEmulator(unittest.TestCase):
         cls.build = run(sys.executable, HERE / "build.py", "--stock", STOCK)
         patch = REPO / "build/core/rainbos-core.json"
         run(sys.executable, HERE / "build.py", "--stock", STOCK, "--version", RELEASE_VERSION, "--out", WORK / "release-core")
-        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, REPO / "extensions/hello")
-        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "research/0035-menu-function")
-        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, EXTENSIONS / "album-artists")
-        run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, REPO / "research/0046-setting-item")
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, REPO / "extensions/hello")
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, REPO / "research/0035-menu-function")
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, EXTENSIONS / "album-artists")
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, REPO / "research/0046-setting-item")
         hello = (REPO / "build/ext/hello.rbx").read_bytes()
         cls.stock_site = struct.unpack_from("<I", hello, FIRST_HOOK_EXPECT_AT)[0]
         # hello's one hook, as the load log names it: "about_version_counted at 0x766d4".
@@ -184,7 +184,7 @@ class CoreInEmulator(unittest.TestCase):
         api2 = bytearray(hello)
         struct.pack_into("<H", api2, API_MAJOR_AT, 2)
         newer = bytearray(hello)
-        struct.pack_into("<H", newer, API_MINOR_AT, api_version()[1] + 1)
+        struct.pack_into("<H", newer, API_MINOR_AT, api_version(SDK)[1] + 1)
         other = bytearray(hello)
         other[ID_AT:ID_AT + 20] = b"other".ljust(20, b"\0")
         coresite = bytearray(other)
@@ -350,7 +350,7 @@ class CoreInEmulator(unittest.TestCase):
                                            r"taken by the core$")
 
     def test_an_extension_built_for_another_api_major_version_or_a_newer_minor_is_refused(self):
-        major, minor = api_version()
+        major, minor = api_version(SDK)
         load = self.load("ext")
         self.assertRegex(load, rf"(?im)^refuse api2\.rbx: api: built for API 2\.{minor}, the core has {API}$")
         self.assertRegex(load, rf"(?im)^refuse newer\.rbx: api: built for API {major}\.{minor + 1}, the core has {API}$")
@@ -365,7 +365,7 @@ class CoreInEmulator(unittest.TestCase):
     def test_the_core_and_extension_builds_are_reproducible(self):
         def build(out):
             run(sys.executable, HERE / "build.py", "--stock", STOCK, "--out", out / "core")
-            run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", out / "ext", REPO / "extensions/hello")
+            run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", out / "ext", REPO / "extensions/hello")
             return [hashlib.sha256((out / p).read_bytes()).hexdigest() for p in ("core/rainbos-core.json", "ext/hello.rbx")]
         self.assertEqual(build(WORK / "repro-a"), build(WORK / "repro-b"))
 

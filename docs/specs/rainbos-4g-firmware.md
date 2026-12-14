@@ -71,7 +71,7 @@ see [the TCmd findings](../research/tcmd-bytecode.md#side-finding-initialised-da
 - **The folder.** Extensions are `.rbx` files in `RainbOS\ext\` on the data volume. The loader loads every one
   it finds there, in the order the directory lists them, and writes what it loaded or refused, and anything an
   extension logs, to `RainbOS\load.txt`, on battery only, as the heap report is written.
-- **The file.** Built as ELF, then packed by `core/build_ext.py` into a container: a 48-byte header (magic
+- **The file.** Built as ELF, then packed by rainbos-tools' `build_ext.py` into a container: a 48-byte header (magic
   `RBX1`, API major and minor, image and `.bss` sizes, the offset of `rainbos_init`, hook and relocation counts,
   the name), 36 bytes per hook (site name, address, the instruction expected there, handler offset), one word per
   relocation, then the image. The builder finds relocations by linking twice at different bases and refuses any

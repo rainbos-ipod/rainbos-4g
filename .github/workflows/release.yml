@@ -1,7 +1,9 @@
 # Builds a firmware release from a vX.Y.Z tag and attaches its files to a draft GitHub Release.
 # Apple's firmware comes from the RAINBOS_STOCK_URL secret (and RAINBOS_STOCK_TOKEN when the location needs one),
-# never from this repository. Each step after the tools is one command that also runs on a developer's Mac; see
-# docs/release-manifest.md.
+# never from this repository. The release tools are rainbos-tools', checked out beside this repository's checkout in
+# the workspace (the RAINBOS_TOOLS_REPOSITORY and RAINBOS_TOOLS_REF variables pick another repository or ref, and the
+# RAINBOS_TOOLS_TOKEN secret reads it while it is private). Each step after the tools is one command that also runs
+# on a developer's Mac; see docs/release-manifest.md.
 name: Release
 
 on:
@@ -23,33 +25,44 @@ jobs:
       contents: write
     env:
       TAG: ${{ github.ref_name }}
+      RAINBOS_FIRMWARE: ${{ github.workspace }}/rainbos-4g
+      RAINBOS_TOOLS: ${{ github.workspace }}/rainbos-tools
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          path: rainbos-4g
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.RAINBOS_TOOLS_REPOSITORY || format('{0}/rainbos-tools', github.repository_owner) }}
+          ref: ${{ vars.RAINBOS_TOOLS_REF || 'main' }}
+          token: ${{ secrets.RAINBOS_TOOLS_TOKEN || github.token }}
+          persist-credentials: false
+          path: rainbos-tools
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install the linker and binutils
         run: brew install lld arm-none-eabi-binutils
       - name: Test the release tooling
-        run: python3 tools/test_release.py
+        run: python3 "$RAINBOS_TOOLS/test_release.py"
       - name: Fetch Apple's firmware from the private location
         env:
           RAINBOS_STOCK_URL: ${{ secrets.RAINBOS_STOCK_URL }}
           RAINBOS_STOCK_TOKEN: ${{ secrets.RAINBOS_STOCK_TOKEN }}
-        run: python3 tools/fetch_stock.py --out build/stock/Firmware-4.3.1.1
+        run: python3 "$RAINBOS_TOOLS/fetch_stock.py" --model ipod-4g-mono --out build/stock/Firmware-4.3.1.1
       - name: Build the release
         run: >-
-          python3 tools/release.py --tag "$TAG" --stock build/stock/Firmware-4.3.1.1 --core-only
-          --assets build/release-assets
+          python3 "$RAINBOS_TOOLS/release.py" --model ipod-4g-mono --firmware "$RAINBOS_FIRMWARE" --tag "$TAG"
+          --stock build/stock/Firmware-4.3.1.1 --core-only --assets build/release-assets
       - name: Forget Apple's firmware
         run: rm -rf build/stock
       - name: Check the release's files against the manifest
-        run: python3 tools/release.py --check-assets build/release-assets
+        run: python3 "$RAINBOS_TOOLS/release.py" --model ipod-4g-mono --check-assets build/release-assets
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+        working-directory: rainbos-4g
         run: >-
-          gh release create "$TAG" build/release-assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft
+          gh release create "$TAG" ../build/release-assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft
           --title "RainbOS $TAG" --generate-notes
