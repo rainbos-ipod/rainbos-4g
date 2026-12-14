@@ -6,7 +6,8 @@
 > which decides how the core and SDK serve several models.
 
 Ticket: 0177 (map 0170), on the layout of [video-firmware-layout.md](video-firmware-layout.md) (ticket 0172).
-Session 2026-12-13, read-only; no player attached. Marks as in
+Session 2026-12-13, read-only; no player attached. Finished by ticket 0240 on 2026-12-14, also read-only, with no
+player; rows it changed say "0240", and [what 0240 found](#what-0240-found) sums them up. Marks as in
 [other-portalplayer-projects.md](other-portalplayer-projects.md): **V** we checked it against Apple's image, **R**
 reported by prior art and not checked by us. A note that says "inferred" reads a role from code we did not trace to
 the end. Every address is an `osos` offset, which is also where the code runs (the alias at 0).
@@ -18,12 +19,13 @@ and of `Firmware-25.6.3` (5.5G) hold the same bytes from `0x0` to the end of App
 padding after it differs (`0x13c` bytes on the 5G, `0x73c` on the 5.5G). So every address below is the same on all
 three builds. **V** (byte comparison of the extracted images, this session).
 
-**Of the core's 204 entries, 109 have a Video address checked against the image.** 59 of those came from prior
-art's addresses (49 from iPod5.5Firm, 5 from ipod-enhanced, 5 from both) and 50 are new, found here by matching
-3.1.1's code against 1.3's. 4 more have only iPod5.5Firm's word for them. 33 entries the Video needs were not found
-in this pass. 51 entries serve features the Video already has (Quick Scroll, Album Art, Gapless, Long Names, Lyrics)
-and were not looked for, 16 of them with a lead from iPod5.5Firm; 5 other entries were not looked for and 2 have only
-a lead. The counts by group are in [coverage](#coverage).
+**Of the core's 204 entries, the 153 the Video needs now have a checked answer, apart from four.** After 0240,
+147 are checked against the image: 138 with a 1.3 address and 9 that 1.3 has no counterpart for, each with the
+code that shows it. 2 more are names in the core's comments that it never calls. 4 are still unmatched: the WAV
+decoder's bytes-left sum, the list's row select, the read-ahead's block count and the holder of the ATA device.
+0177 had left 109 checked, 4 on iPod5.5Firm's word, 2 with a lead, 33 not found and 5 not looked for. The 51 entries
+for features the Video already has (Quick Scroll, Album Art, Gapless, Long Names, Lyrics) were not looked for, 16 of
+them with a lead from iPod5.5Firm. The counts by group are in [coverage](#coverage).
 
 **1.3 is the same code base as 3.1.1, two years on.** Most library code survives with the same shape: the
 database, the play lists, the string pools, the shuffle, the MP4 parser, the EQ loader and the script VM's value
@@ -32,7 +34,8 @@ changed is around them, and it costs the core more than new addresses:
 
 - **Files are objects, not descriptors.** `0x120ee0` opens `(volume, path, mode, block bytes)` and returns a
   pointer to a C++ file object; read, write, seek and close take that pointer. The volume is a small number, 0 in
-  Apple's own path records, so there is no "current volume" call. The directory calls were not found.
+  Apple's own path records, so there is no "current volume" call. A folder is listed with a C++ iterator the caller
+  allocates (0x1e45d4, 0x1e42d4, 0x1e4720), not with descriptor calls.
 - **Script IDs collide.** On 1.3 the TCmd program's implicit functions run from ID 3961 (`0xf79`) to 5009 and its
   native globals from 5010 to 5092 (V: the lookup's range table at `0x4fd740`, and ipod-enhanced's
   `script_globals.py`, R). RainbOS's extension IDs from `0x1000` (4096) and list IDs from `0x1040` land inside
@@ -44,9 +47,10 @@ changed is around them, and it costs the core more than new addresses:
 - **Structure offsets moved.** The music manager's database pointer moved from `+0xa70` to `+0xcf8`, the order
   caches start at `+0x2fc` not `+0x264`, the EQ block's flags are bytes at `0x40000fe4`, the wheel driver shifts its status
   right by 26 where 3.1.1 shifts by 27, the heap object has a different layout. Every offset in `core/*.c` needs its own check.
-- **The UI layer is different.** 3.1.1's natives are thunks through vtable offsets; 1.3's vtables hold absolute
-  addresses and its classes are new. The screen-controller natives `list.c` calls were not found, and all resource
-  IDs differ (1.3's are in the `0x5f00` to `0x761d` range and negative numbers).
+- **The UI layer is different.** 3.1.1's natives are thunks through vtable offsets; 1.3's natives are C++ pointers
+  to virtual members, and its vtables hold absolute addresses. The screen-controller natives `list.c` calls exist
+  with the same signatures, but their member numbers moved (the controller's by 0x11 or 0x12, the list's by 0x13
+  and 0x1d), and all resource IDs differ (1.3's are in the `0x5f00` to `0x761d` range and negative numbers).
 - **The crash screen cannot draw the same way.** 3.1.1's crash screen writes the LCD bridge at `0x70003000`; the
   Video's LCD sits behind the Broadcom BCM2722 (R, iPod5.5Firm `cover-flow.md`; Rockbox).
 
@@ -67,6 +71,20 @@ changed is around them, and it costs the core more than new addresses:
   checked the same way.
 - iPod5.5Firm is GPL-2.0-or-later: only its addresses and descriptions were used, as leads. ipod-enhanced (MIT)
   was read for its 5.5G target's addresses; none of its code was copied.
+- 0240 worked the same way, with capstone 5.0.7 and unicorn in a venv in `~/ipod-research/video/work/0240/`, since
+  deleted, and no Ghidra. It used four more routes:
+  - **The native tables.** 1.3 has 3.1.1's native machinery: the class records at `0x4fee68` (63 classes, IDs
+    `0x27` to `0x65`), the member descriptors at `0x4fd8b0`, the static table at `0x4fd7d8` and the instance table
+    through the word at `0x4fd8ac`. That table, at RAM `0x10821690`, is filled at boot by `0x25aea0` from
+    `0x4fc9e0`; running `0x25aea0` under unicorn gave its 900 entries. Members were paired with 3.1.1's by their
+    signature strings, which line up one to one in classes `0x29` and `0x2a` with one or two inserted members. A
+    virtual member's slot was then read from the class's vtable, found through its commander-ID getter (`0x25462c`
+    returns `0x2380`, `0x2539d8` returns `0x5e00`).
+  - **Call-site alignment.** A function that calls a checked 1.3 address where 3.1.1's twin calls the 3.1.1
+    address takes that role (the chapter calls from `0xac2c0`, the player's getter from `0x111378`).
+  - **Constants.** `'trch'` led to the track cache, `'yplt'` to the play lists, 102,400,000 and 1,024,000 to the AAC
+    seek, `"Notes/"` to the folder walk.
+  - **Data.** The scatter table at `0x84058` places the fast-RAM image at `0x71619c`.
 
 ## The map
 
@@ -98,9 +116,9 @@ counterpart or it was not found; the note says which.
 | `site_about_version_counted` | `0x766d4` | `0x9eebc` | 5F, IE | V | 0x92948 has copied it to a counted string at sp + 0x88; mov r1, r4, before 0x934c4 |
 | `about_fmt` | `0x128b4c` | `0x188edc` | 5F | V | formats the version (then 0x188d94 adds the stage letter, 5F) |
 | `about_conv` | `0x465d0` | `0x92948` | 5F | V | C string to counted string |
-| `hook_dsp_out` | `0x115c1c` | `0x24ac30 (candidate)` | 5F | V site, role inferred | the decoder step 0x24ab48 (5F) has run the EQ call 0x2403c4 at 0x24ac2c on the buffer in sl, r7 bytes; ldrb r0, [r4, #0x84] follows. On 3.1.1 the hook is on the CPU's output worker; which core runs 0x24ab48 on the Video, and whether every codec passes here, is not checked |
-| `dsp_chain` | `0x115b68` | `0x24ab48` | 5F | R | 5F: the decoder step that calls the EQ for each 0x100 frames |
-| `hook_unmount` | `0xbb804` | `0xb0400 (candidate)` | new | V | disk mode's unmount loop 0xb03fc: same loop as 0xbb7fc (unmount call until it stops answering -0x1d, 1 ms sleep 0xa62b4) but with volume 0 and no volume lookup, so 3.1.1's site (mov r4, r0 after the lookup) has no twin; the first instruction after the push, mov r0, #0, serves |
+| `hook_dsp_out` | `0x115c1c` | `0x24ac78` | new | V site, R core | settled by 0240. The decoder step 0x24ab48 has the shape of 3.1.1's chain 0x115b68: the decoder's vtable + 0x1c (3.1.1: + 0x18), the EQ test 0x84604 and the EQ 0x2403c4 on [+ 0x2e5c], the level meter 0xc0b8c, then the format step 0x249bc4 (same body as 0x113d5c; 0x249d40 turns bytes into frames). mov r6, r0 after that step is 3.1.1's mov r4, r0: the slot in sl, its length in bytes in r0. 0177's candidate 0x24ac30 sits before the format step. Which core runs 0x24ab48 (called from 0x23fd48 in 0x23fc50) is not checked |
+| `dsp_chain` | `0x115b68` | `0x24ab48` | 5F | V | checked by 0240, see hook_dsp_out; 5F: the decoder step that calls the EQ for each 0x100 frames |
+| `hook_unmount` | `0xbb804` | `0xb03fc` | new | V | settled by 0240. Disk mode's unmount loop 0xb03fc has no volume lookup, and 0xb0418 branches back to 0xb0400, so 0177's candidate would run on every 1 ms retry; 3.1.1's site runs once, before its loop. The entry, push {r4, lr}, is the only place that runs once; the stub must replay the push, as hook_hold does |
 | `unmount_fn` | `0xbb7fc` | `0xb03fc` | new | V | as above |
 | `hook_hold` | `0xb1cd4` | `0xadbb8` | 5F | V site, mechanism inferred | push {r4, lr}, not 3.1.1's push {r1-r7, lr}; the stand-in r0 that makes 3.1.1's add return at once does not carry over, since 0x9bb98 reads the browser before any check |
 | `hold_add_resume` | `0xb1cd8` | `0xadbbc` | 5F | V | after the push |
@@ -117,9 +135,9 @@ counterpart or it was not found; the note says which.
 | `apple_read` | `0xa34a8` | `0x120f9c` | 5F | V | (file, buf, len) -> bytes or negative; calls the file class read 0x225594 |
 | `apple_write` | `0xa38e4` | `0xbfe74` | new | V | (file, buf, len); calls 0x225aec |
 | `apple_close` | `0xa2188` | `0xbfe20` | new | V | (file); calls the object's vtable +4 |
-| `apple_opendir` | `0xa3790` | none | - | not found | not found; the Video opens files by volume number and has no fd table like 3.1.1's 0x62d08, so its directory calls must be traced from a caller such as the games list (5F 0x24dce8) |
-| `apple_readdir` | `0xa2970` | none | - | not found | as apple_opendir |
-| `apple_closedir` | `0xa2a90` | none | - | not found | as apple_opendir |
+| `apple_opendir` | `0xa3790` | `0x1e45d4` | new | V | 0240. No descriptor call: 1.3 lists a folder with a C++ iterator of 0x44 bytes the caller provides (vtable 0x670e1c). 0x1e45d4(iterator, path, recurse, volume) takes a C string, 0x1e4680 the same with a string object. The Notes reader's walk 0xc9fa0 (called from 0x13da34 with "Notes/") uses it with volume 0 and recurse 0. Underneath, the volume's vtable + 0x3c opens, + 0x40 reads and + 0x44 closes |
+| `apple_readdir` | `0xa2970` | `0x1e42d4` | new | V | 0240. (iterator, &name, &flag) -> 1 and the next name in a string object {vtable 0x676a18, char pointer}, 0 at the end; 0x1e430c is the full form with four more outputs. The name is a heap copy that the caller frees with 0x2247bc; UTF-8 inferred |
+| `apple_closedir` | `0xa2a90` | `0x1e4720` | new | V | 0240. (iterator): the destructor; it does not free the iterator's 0x44 bytes |
 | `apple_seek` | `0xa3588` | `0x121004` | 5F | V addr, R whence | (file, ?, pos low, pos high, whence on the stack); calls the file class seek 0x2258a4; 5F gives whence 0 start, 1 current, 2 end |
 | `apple_file_tell` | `0x39d90` | `0x8f2f8` | new | V | same shape as 0x39d90: the flag at file + 5, the 64-bit position at + 0x28 (3.1.1: + 0x20); this is the layer of 5F's C file functions (0x8f38c open, 0x8f184 close) |
 | `apple_resource` | `0x72a88` | `0x21f3dc` | 5F | V | same shape as 0x72a88: context from 0x101800, [+0x30], then the chain lookup 0x21f254 |
@@ -134,24 +152,24 @@ counterpart or it was not found; the note says which.
 | `apple_store_ref` | `0xe7658` | `0x15ffd8` | IE | V | ldr [r0]; cmp r0,r1; beq; release 0x15fe94; store; tail call retain 0x15ff14, as 0xe7658 (release 0x4faa0, retain 0x8b180); 0x4faa0 to 0x15fe94 by call graph |
 | `apple_find_global` | `0x94bd0` | `0xfc140` | new | V | same body as 0x94bd0: the lookup, then 0xcf0dc when not found |
 | `apple_call` | `0x12e068` | `0xd466c` | new | V | same body as 0x12e068: context [0x108c8788 + 0x2c], frame of nargs + 2 (0xcbb18), pushes with 0x11a2c8, runs 0x122b28 |
-| `apple_title` | `0x1b848` | none | 5F lead | not found | 3.1.1's natives are thunks through vtable offsets (slot 0xb8 here); the Video's vtables hold absolute addresses and their slots differ. The screen controller's class must be found first; 5F's JS browser member-pointer table at 0x4fcd58 is a lead for the browse class only |
-| `apple_title_save` | `0x1ba10` | none | - | not found | as apple_title (3.1.1 slot 0xc4) |
-| `apple_clear_key` | `0x1b9e0` | none | - | not found | as apple_title (slot 0xec) |
-| `apple_on_key` | `0x1b964` | none | - | not found | as apple_title (slot 0xe4) |
-| `apple_on_enter` | `0x1b924` | none | - | not found | as apple_title (slot 0x124) |
-| `apple_on_return` | `0x1ba9c` | none | - | not found | as apple_title (slot 0x138) |
-| `apple_list_header` | `0x1bad8` | none | - | not found | as apple_title (slot 0xac) |
-| `apple_list_row` | `0x1b758` | none | - | not found | as apple_title (slot 0x10c) |
+| `apple_title` | `0x1b848` | `0x1d2974` | new | V | 0240. Member 0x71 of class 0x29 (3.1.1: 0x60), the same signature; 1.3's natives are pointers to virtual members, so this is the controller's vtable 0x66fe10 + 0xc8 (the subclass 0x66a510 keeps it). Same shape as 3.1.1's 0x9ac9c: the provider to its commander (0x1d3050), then vtable + 0xcc |
+| `apple_title_save` | `0x1ba10` | `0x1d29bc` | new | V | 0240. Member 0x72 (0x61), vtable + 0xd4. Same shape as 0xc3920: the object at [0x1081da80 + 0x14] (3.1.1: 0x1041a200), its vtable + 0x70 and + 0x74 (3.1.1: + 0x64) |
+| `apple_clear_key` | `0x1b9e0` | `0x1d2218` | new | V | 0240. Member 0x7e (0x6c), vtable + 0x104. As 0xc3670: the binding table at controller + 0x28 (its vtable + 0x44, 3.1.1: + 0x40), a 0x1c-byte record from 0x1fd684(record, phase, entry), handed to vtable + 0x18c |
+| `apple_on_key` | `0x1b964` | `0x1d27f8` | new | V | 0240. Member 0x7c (0x6a), vtable + 0xfc. As 0xbada8: the handler goes to entry + 4 + 4 x phase, and phase 1 sets the repeat flag (0x1ac094). The signature's second type byte is 06, 3.1.1's 07 |
+| `apple_on_enter` | `0x1b924` | `0x1d27e8` | new | V | 0240. Member 0x88 (0x76), vtable + 0x140: calls vtable + 0x13c (0x1d2eb4) with flag 0, as 0x1b924 reaches + 0x120 through + 0x124 |
+| `apple_on_return` | `0x1ba9c` | `0x1d2768` | new | V address, R store | 0240. Member 0x8c (0x7a), vtable + 0x15c: hands the handler to the object at controller + 0xe0, its vtable + 0x5c. 3.1.1's 0xcbc9c stores it in the top screen node (+ 0x104, then + 0x14); 1.3's store was not traced |
+| `apple_list_header` | `0x1bad8` | `0x19e790` | new | V | 0240. Member 0x9d of class 0x2a (3.1.1: 0x8a), the same signature; the list's vtable 0x66cedc + 0xc8 (the subclass 0x66fa6c keeps it): (list, view) -> 0x19ef30(list, [list + 0x18], view) |
+| `apple_list_row` | `0x1b758` | `0x19ec7c` | new | V | 0240. Member 0xc7 (0xaa), vtable + 0x160: the screen view at list + 0x28 (3.1.1: + 0x24), its list view by kind 0x1700 through 0x222dd0, then the highlight at + 0xa8 (3.1.1: + 0x90) through its vtable + 0x138 (0x257260); -1 when there is none |
 | `apple_artists_count` | `0xe0498` | `0x1e97bc` | new | V | the JS browser's Artists count: 0x9dec4 (5F: builds the Artists list), count + 1 at + 0xcc (3.1.1: + 0x150c), then vtable + 0x54 with 'VMax' 0x6385 (3.1.1: + 0x48) |
 | `apple_browse_mode` | `0xe2dac` | `0x1e7628` | 5F | V | same switch on 0 to 6 as 0xe2dac; 5F: Artists uses mode 1 |
 | `apple_view_find` | `0x5d4e4` | `0x222dd0` | 5F | V | the type test through the view's vtable, slot + 0x14 (3.1.1: + 0x10); 5F: slot + 0x14 is a type test |
-| `apple_list_select` | `0xc60ac` | none | - | not looked for | not looked for in this pass |
+| `apple_list_select` | `0xc60ac` | none | - | not found | 0240. The list view keeps its highlight at + 0xa8 and answers the row through the highlight's vtable + 0x138 (V, see apple_list_row). No function with 3.1.1's shape (the highlight's setter, then the view's redraw) was found. The highlight's + 0x140, which 0x1c0a68 and 0x23b024 call with a row, returns a flag and is not the setter |
 
 ### Music database and Album Artists
 
 | Entry | 3.1.1 | Video 1.3 | Source | Mark | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `apple_read_string_element` | `0xb8880` | `0x10db84` | 5F | R, address V by 5F | 5F: reads an mhod string into a pool (reader, 1, type, pool, slot, 1); a wrapper with six arguments where 3.1.1's takes five |
+| `apple_read_string_element` | `0xb8880` | `0x10db84` | 5F | V | checked by 0240. A wrapper that reorders its six arguments for 0xf4340, which has 0xb8880's body: the 16-byte element header (0xbfa84), the flag byte at stream + 0x400d7 (3.1.1: + 0x40083), the kind 1 test |
 | `apple_pool_text` | `0x76c90` | `0x9f0c4` | 5F | V | matched body (ratio 0.96) |
 | `apple_hold_pools` | `0x98b48` | `0xa7200` | 5F | V | matched body (ratio 0.89); 5F: lock of the string pools |
 | `apple_release_pools` | `0xdfa74` | `0xb9f20` | 5F | V | matched body (ratio 0.89); 5F: unlock |
@@ -184,19 +202,19 @@ counterpart or it was not found; the note says which.
 | --- | --- | --- | --- | --- | --- |
 | `eq_veneer` | `0x208f0` | `0x845ac` | new | V | ldr pc, [pc, #-4] to the fast-RAM EQ 0x40000ed0 (5F: image copy at 0x71706c) |
 | `eq_veneer_lit` | `0x208f4` | `0x845b0` | new | V | the word 0x40000ed0 that fast EQ would repoint |
-| `eq_iram_a_img` | `0x33c348` | `0x7163b0..0x716508` | 5F | R | 5F: one biquad stage at 0x7163b0 (fast RAM 0x40000214) and the scaling copies at 0x7164c8 and 0x7164e8; sizes and the copy's base not measured |
-| `eq_iram_b_img` | `0x33c8e0` | `0x71706c` | 5F | R | 5F: the EQ entry, fast RAM 0x40000ed0 |
-| `eq_iram_block` | `0x33bf14` | none | - | not looked for | not looked for in this pass |
+| `eq_iram_a_img` | `0x33c348` | `0x7163b0..0x716564` | 5F | V | checked by 0240. The stage 0x7163b0 to 0x7164c4 (fast RAM 0x40000214, scratch 0x40000320) and the scaling copies after it to 0x716564 (0x400003c8): 436 bytes |
+| `eq_iram_b_img` | `0x33c8e0` | `0x71706c` | 5F | V | checked by 0240. The EQ entry, fast RAM 0x40000ed0 to the block's end 0x40000fb8, 232 bytes: it returns unless the rate is 44,100 or 48,000 and there are at most 0x100 frames, takes the lock at 0x40000fe4 and uses the work buffer 0x40001154 |
+| `eq_iram_block` | `0x33bf14` | `0x71619c` | new | V | 0240. The fast-RAM image: 0xfb8 bytes copied to 0x40000000 and 0x59c bytes zeroed after them, from the scatter table at 0x84058. 0x7163b0 - 0x214 and 0x71706c - 0xed0 both give 0x71619c |
 | `site_eq_presets_made` | `0x98134` | `0xa6da8` | 5F | V | 0xa6d34 (5F) has made Apple's presets (0xa6bd0) and the unnamed one (0xd83d0) and set + 0xbf2: mov r0, r5, as 3.1.1's 0x98134; r4 the library, presets from + 0xbec |
 | `apple_eq_preset_add` | `0xbaa5c` | `0xd83d0` | 5F | V | same body as 0xbaa5c (ratio 0.96); 5F agrees |
 | `apple_eq_preset_find` | `0x64504` | `0xe07f4` | 5F | V | same body as 0x64504; the preset list at + 0xbec (3.1.1: + 0xbbc); 5F agrees |
-| `apple_eq_preset_choose` | `0xc5cf0` | none | 5F lead | not found | not found; 5F's 0x9bf6c copies a preset's values and 0xace48 applies values, which is a lead |
+| `apple_eq_preset_choose` | `0xc5cf0` | `0xb274c` | new | V | 0240. Same body as 0xc5cf0: walks the presets from + 0xbec (3.1.1: + 0xbbc) comparing names (0xa382c), copies the values (0xbfad4), applies them to the player [library + 4] with 0xace48 (5F's lead), copies the name to player + 0x14, sets bit 8 of player + 0x2764 and calls 0xbb0f4. Callers 0xad144, 0xb2fc4, 0xd1f48 |
 
 ### WAV fix
 
 | Entry | 3.1.1 | Video 1.3 | Source | Mark | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `wav_bytes_left` | `0x4f09c` | none | - | not found | not found: no decoder in 1.3 has 3.1.1's 0x4f05c shape (bytes left = end - position + slot); the WAV header parsers are at 0xd55dc and 0x159fd4 ('WAVE'), and the decode path must be traced from there |
+| `wav_bytes_left` | `0x4f09c` | none | - | not found | Not found by 0177 or 0240. No 1.3 function has 0x4f05c's shape. Every 'WAVE' constant in 1.3 belongs to code that is not the player's decoder: the voice recorder's header writers 0xd5598 and 0x159f8c (vtable 0x669a50) and the track-info parser 0xc4c7c (file types 1 to 3 from 0xd0664). 1.3's decoders keep their decode methods in fast-RAM overlays (the AAC decoder's vtable 0x66bec0 points at 0x40008bec to 0x40008cec), and the WAV decoder's class and overlay were not identified |
 
 ### Long audiobook fixes
 
@@ -221,18 +239,18 @@ counterpart or it was not found; the note says which.
 | `ab_track_copy_fn` | `0x131f20` | `0x278018` | IE | V | same body as 0x131f20 |
 | `ab_track_copy_cap` | `0x131f38` | `0x278034` | new | V | mov r2, #0x7f |
 | `ab_track_copy_lit` | `0x131f5c` | `0x278054` | new | V | the table 0x149f7968 (3.1.1: 0x14514ee0) |
-| `ab_player_getter` | `0xdc76c` | none | - | not found | not found: no Video function with 3.1.1's cmp r4, #0x80 / movhi r4, #0x80 pair |
-| `ab_player_cap` | `0xdc808` | none | - | not found | as above |
-| `ab_player_lit` | `0xdc840` | none | - | not found | as above |
-| `ab_aac_seek_ms1` | `0x351bdc` | none | - | not found | not found: 3.1.1's fast-RAM AAC seek words (0x351bdc ldr r0, [r4, #0xd0c] after str r0, [r4, #0xcd4]) occur nowhere in the Video image |
-| `ab_aac_seek_div1` | `0x351be8` | none | - | not found | as above |
-| `ab_aac_seek_ms2` | `0x3514bc` | none | - | not found | as above |
-| `ab_aac_seek_div2` | `0x3514c4` | none | - | not found | as above |
-| `ab_cache_read_fn` | `0x57adc` | none | - | not found | not found; 1.3 reads through the C++ file class's block cache (5F 0x2255b0) and the TrackCacheReadTask (5F 0x9483c), and 3.1.1's 32 KiB-segment read 0x57adc has no twin found |
-| `ab_cache_read_site` | `0x57b98` | none | - | not found | as above |
-| `ab_cache_disk` | `0x57bc0` | none | - | not found | as above |
-| `ab_cache_eof` | `0x57c94` | none | - | not found | as above |
-| `ab_cache_copy` | `0x57ba8` | none | - | not found | as above |
+| `ab_player_getter` | `0xdc76c` | `0x111348` | new | V | 0240. The same role, reached the same way (0xac460 calls 0x111378, as 0xa825c calls 0xdc8a4), and the same 'yplt' test, but it stores the item at 0x10882624 and a count of 0 at + 4 and copies no table. Its three readers (0x10beb8, 0x10df38, 0x111378) find no chapters there |
+| `ab_player_cap` | `0xdc808` | none | new | V | 0240. Does not exist: 0x111348 copies nothing, so 1.3 has no 128-entry cap |
+| `ab_player_lit` | `0xdc840` | none | new | V | 0240. Does not exist: the static at 0x10882624 holds only the item and a count of 0 |
+| `ab_aac_seek_ms1` | `0x351bdc` | none | new | V code, effect not measured | 0240. Does not exist. 1.3's AAC player keeps the truncated frame duration, 102,400,000 / rate (0x18b568), at + 0x518 as 3.1.1 keeps + 0x2d0c. Its seek, 0x18b710 to 0x18b744 in 0x18b48c (the AAC decoder's vtable 0x66bec0), finds the frame in 64 bits with 1,024,000 (0x18b72c) and stores it at + 0x4e0, but gives the codec the requested time (0x84454) instead of turning the frame back into ms through the truncated duration. 3.1.1's cause of the drift is absent from that path |
+| `ab_aac_seek_div1` | `0x351be8` | none | new | V code | 0240. Does not exist, as ab_aac_seek_ms1 |
+| `ab_aac_seek_ms2` | `0x3514bc` | none | new | V code, effect not measured | 0240. Does not exist as such. 1.3's other use of the truncated duration is 0x18b3d4, which turns a byte offset into ms through a seek table at 0x14a057f8 (frames x duration / 100,000) or the bit rate; whether that drifts was not measured |
+| `ab_aac_seek_div2` | `0x3514c4` | none | new | V code | 0240. As ab_aac_seek_ms2 |
+| `ab_cache_read_fn` | `0x57adc` | `0x2038b0` | new | V | 0240. The track cache's read (magic 'trch', called through the word at 0x673174), with 0x57adc's logic. The file's position comes from 0x11b5a8(file), not from a field |
+| `ab_cache_read_site` | `0x57b98` | `0x203a10` | new | V | 0240. ldr r0, [sp, #8], then bl 0x11b5a8: the position plus the r4 bytes asked against the file size in sb ([cache + 0x28]); r5 the segment at the position or 0, r7 the first segment, r6 the cache, the file at [sp + 8]. 3.1.1 keeps the size in r1 and the bytes in r6, so the stub must be rewritten |
+| `ab_cache_disk` | `0x57bc0` | `0x203a40` | new | V | 0240. The disk path, as 0x57bc0 |
+| `ab_cache_eof` | `0x57c94` | `0x203b30` | new | V | 0240. Unlock (0xb03ec), then return 5 at 0x203c28 where 3.1.1 returns -7 |
+| `ab_cache_copy` | `0x57ba8` | `0x203a24` | new | V | 0240. The copy from the cache. At 0x203b3c it reads [r5 + 0xc] and [r5 + 4] with r5 unchecked, as 3.1.1's 0x57c7c does, so the last partial block's bug is in 1.3's code |
 
 ### Now Playing list fix and Up Next
 
@@ -251,7 +269,7 @@ counterpart or it was not found; the note says which.
 | `site_append` | `0x47ea4` | `0x93504` | 5F | V | apple_append's first instruction, push {r4-r8, lr} |
 | `apple_add_row` | `0x472f0` | `0x92bbc` | 5F | V address, arguments inferred | 5F: 0x2358fc adds one row with it; the prologue differs from 0x472f0 (it asks 0x9bc6c for the library first), so the arguments need checking |
 | `apple_add_all` | `0x48878` | `0x9388c` | 5F | V address, arguments inferred | 5F: 0x2358fc adds all rows with it; same caveat |
-| `apple_count_all` | `0x4de7c` | none | - | not found | not looked for |
+| `apple_count_all` | `0x4de7c` | none | new | V | 0240. Does not exist. Where 3.1.1's 0xb1d78 counts with 0x4de7c, 1.3's 0xcd494 counts one of two ways: the browse list's kept songs with 0xcc7a8(browser), which builds an array at browser + 0xc88 once and leaves its count at + 0xc90, or another list's count, the halfword at [list + 0x28] + 0x32 |
 | `apple_play_order` | `0x79418` | `0xa00d0` | new | V | called where 3.1.1's 0xb1d34 calls 0x79418, before 0x2358fc |
 | `apple_remove` | `0x515e0` | `0x95958` | new | V | matched body (ratio 0.93) |
 
@@ -259,15 +277,15 @@ counterpart or it was not found; the note says which.
 
 | Entry | 3.1.1 | Video 1.3 | Source | Mark | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `apple_chapter_count` | `0x3d67c` | none | - | not found | not found (the matcher's 0x90ce0 is a different function) |
-| `apple_chapter_start` | `0x3d638` | none | - | not found | not found; the matcher's 0x90c74 has a different chapter object (flag at + 0xc, list at + 0x20) |
-| `apple_chapter_name` | `0x3d198` | none | - | not found | Chapters is a Video extension (0175); not found in this pass |
-| `apple_play_row` | `0xa781c` | none | 5F | R (lead only) | Chapters is a Video extension (0175); not found in this pass; lead: 5F: 0xabb98 (browser, row) starts a list at a row |
-| `apple_play_seek` | `0xa9c14` | none | - | not found | Chapters is a Video extension (0175); not found in this pass |
-| `apple_audio_chapters` | `0xa80ac` | none | - | not found | Chapters is a Video extension (0175); not found in this pass |
+| `apple_chapter_count` | `0x3d67c` | `0x90ce0` | new | V | 0240. Called by apple_audio_chapters 0xac2c0 where 3.1.1 calls 0x3d67c. The chapter object differs: flag + 0xc bit 0, the chapter list at + 0x20, loaded on first use by 0x115974 ('name'), its count at + 4. 0177 rejected the matcher's 0x90ce0 for that layout; the call sites settle its role |
+| `apple_chapter_start` | `0x3d638` | `0x90c74` | new | V address, R index base | 0240. Called where 3.1.1 calls 0x3d638: (object, n) -> the word at list + 0xc + 8n, with 1 read as 0 as on 3.1.1. It refuses n at or past the count, so whether n counts from 0 or 1 needs a check |
+| `apple_chapter_name` | `0x3d198` | `0x90968` | new | V | 0240. (object, ms, 'name', 0, 0x200, buf): 0xac38c makes the same call as 3.1.1's 0xa8198, the object at audio + 0x700 on both |
+| `apple_play_row` | `0xa781c` | `0xabb98` | 5F | V address, R what it plays | 0240. (browser, row, flag): reads the browse list (0x9bb98), compares it with On-The-Go (+ 0xce0), builds the queue through the play queue 0x196418 (0x1960b0, 0x235a54) and returns 0xffff0000 on failure, as 0xa781c does. 5F: it starts the list at the row. Whether a flag gives 3.1.1's queue of the one row was not checked |
+| `apple_play_seek` | `0xa9c14` | `0xacfe0` | new | V | 0240. The same wrapper: 0x10bb40, then 0xbb0f4, as 0xa9c14 calls 0xa9c34, then 0xe1fc4. 0x10bb40 has 0xa9c34's body: the item (0x10d204), the 'yplt' seek 0x10bee4, the byte + 0x2b7, the position at + 0x2778 capped by + 0x2998 |
+| `apple_audio_chapters` | `0xa80ac` | `0xac2c0` | new | V | 0240. Same body as 0xa80ac: the literal 0x2994, the database object at audio + 0x2a8 (3.1.1: + 0x2ac), then 0x90ce0 |
 | `apple_audio_chapter` | `0xa81a8` | `0xac3c0` | new | V | same shape as 0xa81a8: the audio object's + 0x2a8 (3.1.1: + 0x2ac), the flag 0x20000000 test |
-| `site_np_counter` | `0x74f0c` | none | - | not found | Chapters is a Video extension (0175); not found in this pass |
-| `site_np_elapsed` | `0x74e74` | none | - | not found | Chapters is a Video extension (0175); not found in this pass |
+| `site_np_counter` | `0x74f0c` | `0x1e8868` | 5F, new | V | 0240. Now Playing's string provider 0x1e804c, case 0x63c3 (5F): formats 'Str ' 0x63c5 with the queue position plus 1 and the count into provider + 0x40 (3.1.1: + 0x1480); then add r0, r5, #0x40 returns it, r5 the provider. The buffer's size was not measured |
+| `site_np_elapsed` | `0x74e74` | `0x1e87cc` | new | V code, R meaning | 0240. The provider's case 0x63c0: 0x1ec044 gives two times and 0x1edbe0 formats the first with flag 0 into provider + 0x80; case 0x63c1 formats the second with flag 1. So 0x63c0 is the elapsed time and 0x63c1 the time left (I); r5 the provider |
 
 ### Core data and hardware the C code reads
 
@@ -278,10 +296,10 @@ counterpart or it was not found; the note says which.
 | `wheel_cmd` | `0x1556c4` | `0x283ea4 area` | new | V constant | the command 0x8000023a (ask for the held buttons) appears at 0x2813b8 and 0x283ea4, as in 3.1.1 |
 | `GLOBAL_SCOPE` | `0x1041bab4` | `0x108c880c` | new | V | the lookup 0xd6220 reads the scope at [0x108c8788 + 0x84], as 0x949d0 reads [0x1041ba30 + 0x84] = 0x1041bab4 |
 | `HEAP control` | `0x103ca084` | `0x10870154` | 5F | V address, R layout | the allocator 0x11ca20 reads the heap object through 0x1081da00, made at 0x10870154 by 0xc2e0c; 5F gives free bytes + 0, used + 4, allocations + 8 and up to 10 regions, where 3.1.1 has free + 4, used + 8, allocations + 0xc, region count + 0x10 and three regions |
-| `ATA_DEVICE` | `0x1041fb90` | none | 5F | R (lead only) | not looked for; 5F: 0x142e48 sends IDENTIFY into the buffer at the ATA object + 0xc |
-| `cache_flush` | `0x6696c` | none | - | not looked for | not looked for in this pass |
-| `disk_power` | `0x10ef6c` | none | - | not looked for | not looked for in this pass |
-| `cache_blocks` | `0x49d40` | none | - | not looked for | not looked for in this pass |
+| `ATA_DEVICE` | `0x1041fb90` | none | 5F, new | V layout, holder not found | 0240. The IDENTIFY parse 0x1433b4 copies the model, 40 bytes, to device + 0x13 and the firmware, 8 bytes, to + 0x3b, as on 3.1.1. The device object (0x64 bytes, vtable 0x66864c) is made in 0x2336dc and kept at the ATA controller's + 0x88 and + 0x28. No fixed word like 3.1.1's 0x1041fb90 was found, and the controller's holder was not traced |
+| `cache_flush` | `0x6696c` | none | - | not needed | 0240. The core calls no Apple flush: hooks.S's core_sync_code commits and discards the cache itself and names 0x6696c in a comment only |
+| `disk_power` | `0x10ef6c` | none | - | not needed | 0240. Named in core.c's comment on DEV_EN only; the core reads DEV_EN bit 25 itself |
+| `cache_blocks` | `0x49d40` | none | - | not found | 0240. 1.3's read-ahead is the track cache ('trch', its read 0x2038b0), not 3.1.1's cache object at the parse driver's argument + 0xb64; where 1.3 keeps the number of blocks it got was not traced. Only the heap report reads it |
 
 ### Features built into the Video (0175): not looked for
 
@@ -348,12 +366,12 @@ counterpart or it was not found; the note says which.
 | Stock image length (`STOCK_IMAGE_LEN`) | `0x356f14` | `0x7358c4` of code; `osos` length `0x735a00` (5G) or `0x736000` (5.5G) | 0172 | V | the only per-build difference in the core's inputs |
 | Extension string IDs (`FIRST_STRING_ID`) | `0x7a00` | `0x7a00` is free in the main block | new | V | 1.3's main `Str ` table (991 entries at `0x333308`) runs from -595 to `0x761d` and has nothing in `0x7a00` to `0x7aff`; the 24 language blocks were not checked. iPod5.5Firm adds its strings from `0x7e00` (R) |
 | Extension function IDs (`FIRST_EXT_ID`, `LIST_FIRST_ID`) | `0x1000`, `0x1040` | above 5092 (`0x13e4`) | new, IE | V range start, R range end | 1.3's lookup table at `0x4fd740` gives `0x27`, `0x66`, `0x6a`, `0xf79`; ipod-enhanced checks that functions run from 3961 to 5009 and natives from 5010 to 5092 |
-| Apple's script globals `G_CONTROLLER`, `G_LIST`, `G_BROWSE`, `F_DEFAULT_KEYS`, `F_PUSH`, `F_BACK` | `0x99d`, `0x99e`, `0x9ad`, `0x79e`, `0x74a`, `0x744` | not found | - | - | 1.3's TCmd `0x2380` is another program; its IDs for these must be read from it |
+| Apple's script globals `G_CONTROLLER`, `G_LIST`, `G_BROWSE`, `F_DEFAULT_KEYS`, `F_PUSH`, `F_BACK` | `0x99d`, `0x99e`, `0x9ad`, `0x79e`, `0x74a`, `0x744` | not found | - | - | 1.3's TCmd `0x2380` is another program; its IDs for these must be read from it. 0240 read only the natives these globals hold: the controller is class `0x29` and the list class `0x2a` in both builds, with the member numbers in the rows above |
 | Resource IDs `list.c` and `rainbos.h` use (`SETTINGS_MENU 0x278d`, `RAINBOS_STR_ON 0x27a1`, the screens table `0x2610` and on, title element `0x261f`, Now Playing `0x3320` to `0x3326`, show notes `0x3309`, `0x5001` to `0x5004`) | as listed | not mapped | 5F lead | R (lead only) | 1.3 numbers its resources differently. iPod5.5Firm gives the Settings menu as 24598 (`0x6016`), On and Off as `0x602e` and `0x602f`, the Artists screen as View 24486, its title as `Str` -30, and the song-change strings `0x63bd` to `0x63bf` and `0x63c3` |
 | Key codes Menu and Select | `0x6e`, `0x6f` | `0x6e`, `0x6f` | 5F | R | iPod5.5Firm reads them from bits 16 to 23 of a key event; 1.3's events are typed 4 to 7 and `0xf`, not 3.1.1's phases, so `on_key`'s (phase, code) pairs need re-measuring |
 | Key event FourCCs (`kDwn`, `kAut`, `kHld`, `kUp `) | all four in literals | `kDwn`, `kAut`, `kUp ` in literals; no `kHld` | new | V | relevant to the hold Menu binding below |
 | Fast RAM: EQ block (`eq.c` `EQ_BLOCK`) | `0x40000f54` | `0x40000fe4` | 5F | V | the loader's literal; fields are bytes, see `hook_eq_precut` |
-| Fast RAM: EQ work buffer (`EQ_WORK`) and fast EQ code (`IRAM_A`, `IRAM_B`) | `0x400010d8`, `0x40000434`, `0x400009cc` | entry `0x40000ed0`, one stage at `0x40000214` | 5F | R | not measured; the boot's fast-RAM copy table was not read |
+| Fast RAM: EQ work buffer (`EQ_WORK`) and fast EQ code (`IRAM_A`, `IRAM_B`) | `0x400010d8`, `0x40000434`, `0x400009cc` | `0x40001154`; stage and scaling `0x40000214` to `0x400003c8`; entry `0x40000ed0` to `0x40000fb8` | 5F, new | V | 0240: from the scatter table at `0x84058` and the EQ's literals; see eq_iram_a_img and eq_iram_b_img |
 | Fast RAM: crash record (`crash.c` `FAST_RECORD`) and `IRAM_601C` | `0x40015200`, `0x4000601c` | not checked | 5F lead | R (lead only) | 1.3's start code copies a 0x90-byte struct from `0x40006000` (iPod5.5Firm `0x1658`), as 3.1.1's word at `0x4000601c` suggests; which fast RAM 1.3 leaves unused is not known |
 | Processor ID `0x60000000` = `0x55` on the CPU | used by `crash.S` | the same test at `0x159cfc` | new | V | |
 | Click wheel registers `0x7000c100` to `0x7000c140`, GPIO B, `USEC_TIMER 0x60005010`, `DEV_EN 0x6000600c` bit 25, `IIS_CONFIG 0x70002800`, `DEV_RS 0x60006004`, cache controller `0x6000c000`, `0xf000f044`, `0xf0004000` | as listed | the same | Rockbox, 5F | R | Rockbox's `pp5020.h` serves the PP5020 and the PP5022; iPod5.5Firm uses `USEC_TIMER`, `DEV_RS` and `DEV_EN` bit 25 on the 5.5G. The wheel interrupt reads `0x7000c000` and writes `+0x100`, `+0x104` (V) |
@@ -370,12 +388,12 @@ the hidden `+0x93` shuffle mode, script 2120's binding, and the podcast show not
 | Shuffle Bug 3, songs moving between albums | There: 0x946c8 to 0x946fc swaps with `work[j]` counted from the album's start, as 3.1.1's 0x4b884 | V |
 | Shuffle Bug 2, a seed that stops the generator | There: 0xe5978 stores the seed from 0x55c unchecked as the state at `0x1081e048` and Park-Miller in 0xaf4b4 runs on it | V for the code, R for the bad seeds (5F) |
 | Shuffle Bugs 1 and 4, an index equal to n and the 16-bit cut | iPod5.5Firm reports both and patches 0xe59bc and 0xaf514 | R |
-| WAV decoder stops a slot early | Not determined. No 1.3 function has 0x4f05c's shape, and the WAV path was not traced from its header parsers at 0xd55dc and 0x159fd4 | open |
+| WAV decoder stops a slot early | Not determined. No 1.3 function has 0x4f05c's shape, and 0240 found that the 'WAVE' code it names belongs to the voice recorder (0xd5598, 0x159f8c) and the track-info parser (0xc4c7c), not to the player's decoder, which was not identified | open |
 | Audiobook limit: `mdhd` version 1 | There: 0x22bbf0 refuses any version but 0 | V |
-| Audiobook limit: 127 chapters | There in the chapter reader (0x22a738) and the track copy (0x278034); the player's 128-entry copy was not found | V for two of three tables |
+| Audiobook limit: 127 chapters | There in the chapter reader (0x22a738) and the track copy (0x278034). The player's 128-entry copy does not exist: its getter 0x111348 keeps no table and answers a count of 0 (0240) | V |
 | Audiobook limit: chapter times at timescale 44,100 | There: 0x22a74c divides by `timescale / 1000` in integers | V |
-| Audiobook limit: seek positions early by 0.043% | Not determined: 3.1.1's fast-RAM AAC seek is not in 1.3, and 1.3's AAC seek was not found | open |
-| The last partial cache block (0071 amended) | Not determined: 1.3 reads through a different cache | open |
+| Audiobook limit: seek positions early by 0.043% | Absent from 1.3's seek: 0x18b710 to 0x18b744 finds the frame exactly and gives the codec the requested time, not the frame turned back through the truncated duration at + 0x518 (0240). The truncated duration still serves 0x18b3d4, a byte offset to ms | V for the code; the screen and bookmark not measured |
+| The last partial cache block (0071 amended) | There in the code: the track cache's read 0x2038b0 makes 3.1.1's choice at 0x203a10 and reads the segment at the position unchecked at 0x203b3c (0240); 1.3 returns 5 where 3.1.1 returns -7 | V for the code; the effect not measured |
 | Hidden shuffle mode, settings `+0x93` | There: 0xb4120 loads `+0x93` and 0xb4128 passes it to the shuffle 0x94440 with `+0x92`, as 3.1.1 | V; 5F's Album Mix uses it (R) |
 | Script 2120's binding of hold Menu | Does not apply: Hold Menu is built into the Video (0175), 1.3's TCmd is another program, and 1.3 has no `kHld` literal | V for the literal |
 | Podcast show notes screen for Lyrics | Not needed: 1.3 shows lyrics itself (0175, V there). Not looked for | - |
@@ -385,6 +403,31 @@ the hidden `+0x93` shuffle mode, script 2120's binding, and the podcast show not
 or added, in code that looks like obfuscation, not pointers. Nothing found here writes the slack. **V**
 
 ## Coverage
+
+After 0240, for the 153 entries the Video needs:
+
+| Group | Entries | Checked, 1.3 address | Checked, no counterpart in 1.3 | Not needed by the core | Unmatched | Of the checked, new in 0240 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Core hook sites | 28 | 27 | 1 | 0 | 0 | 1 |
+| Files, memory and resources | 13 | 12 | 1 | 0 | 0 | 3 |
+| The script engine and the list natives | 16 | 15 | 0 | 0 | 1 | 8 |
+| Music database and Album Artists | 16 | 16 | 0 | 0 | 0 | 1 |
+| Shuffle fixes and Album Mix | 5 | 5 | 0 | 0 | 0 | 0 |
+| EQ | 9 | 9 | 0 | 0 | 0 | 4 |
+| WAV fix | 1 | 0 | 0 | 0 | 1 | 0 |
+| Long audiobook fixes | 31 | 25 | 6 | 0 | 0 | 12 |
+| Now Playing list fix and Up Next | 16 | 15 | 1 | 0 | 0 | 1 |
+| Chapters | 9 | 9 | 0 | 0 | 0 | 8 |
+| Core data and hardware the C code reads | 9 | 5 | 0 | 2 | 2 | 0 |
+| **All the Video needs** | **153** | **138** | **9** | **2** | **4** | **38** |
+
+Of 0240's 38, 5 confirm an iPod5.5Firm address that 0177 had on its word or as a lead (`dsp_chain`,
+`apple_read_string_element`, `eq_iram_a_img`, `eq_iram_b_img`, `apple_play_row`) and 33 are new; two of those
+followed an iPod5.5Firm lead to a different function (`apple_eq_preset_choose` from 0xace48, `site_np_counter` from
+the provider 0x1e804c). 0240 also moved two checked hook sites, `hook_dsp_out` and `hook_unmount`, off 0177's
+candidates. The 51 rows for features built into the Video are unchanged: 16 with a lead, 35 not looked for.
+
+As 0177 left it, for all 204 rows:
 
 | Group | Entries | V, address from prior art | V, new | R only | Lead only | Not found | Not looked for |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -404,14 +447,33 @@ or added, in code that looks like obfuscation, not pointers. Nothing found here 
 
 The table counts the rows of [the map](#the-map) above the layout table. "From prior art" means iPod5.5Firm or
 ipod-enhanced named the same 1.3 address for the same role, and the row was then checked here. Leaving out the 51
-rows for features the Video already has, the Video needs 153 entries: 109 checked (59 from prior art, 50 new), 4 on
+rows for features the Video already has, the Video needed 153 entries: 109 checked (59 from prior art, 50 new), 4 on
 iPod5.5Firm's word, 2 with a lead only, 33 not found and 5 not looked for.
+
+## What 0240 found
+
+- **The directory calls are an iterator.** `0x1e45d4` makes it in 0x44 bytes the caller gives, `0x1e42d4` returns
+  each name in a string object, `0x1e4720` ends it. The core's extension scan has to use it instead of a handle.
+- **The list natives exist, as virtual members.** All eight are in 1.3 with 3.1.1's signatures, at vtable slots of
+  the controller (`0x66fe10`) and the list (`0x66cedc`). Their member numbers moved, which matters only to bytecode
+  and to extensions that name members, such as Hold Menu's `0xcd`.
+- **Two 3.1.1 bugs are gone and one is still there.** The player's 128-entry chapter copy does not exist (its getter
+  answers 0 chapters), and the AAC seek no longer turns the frame back through the truncated duration, so neither
+  fix has a site. The last partial cache block's unchecked read is in the track cache's read at `0x203b3c`.
+- **Chapters work through a different chapter object.** Count, start and name are `0x90ce0`, `0x90c74` and
+  `0x90968`, called from the audio object's chapter calls as on 3.1.1. Now Playing's counter and elapsed time come
+  from the provider `0x1e804c`, cases `0x63c3` and `0x63c0`.
+- **The two candidate hook sites moved.** The audio stages belong after the format step, at `0x24ac78`, as on 3.1.1.
+  The unmount hook belongs at the loop's entry, `0xb03fc`, since `0xb0400` is the retry target.
+- **What is left:** the WAV decoder, the list's row select, where 1.3 keeps the read-ahead's block count and the
+  ATA device object's holder. None needs a player to find; the WAV decoder may be quickest in rainbow-emu (0239).
 
 ## What porting the core to the Video costs
 
 An estimate in working days for one person who knows the 4G core, with the tooling used here or Ghidra. It feeds
 [0181](https://github.com/rainbos-ipod/rainbos-tracker/blob/main/multi-model/0181-repos-sdk-and-catalog-for-several-models.md).
-It is a range because the 33 unfound entries may be quick or may each lead into code 1.3 rewrote.
+It is a range because the 33 unfound entries may be quick or may each lead into code 1.3 rewrote. 0240 has since done
+most of the first table; see the note after it.
 
 **Finish the map, about 9 to 13 days.**
 
@@ -425,6 +487,10 @@ It is a range because the 33 unfound entries may be quick or may each lead into 
 | The EQ block's layout, the fast-RAM EQ code's extent and copy, and whether the decoder step is the right place for audio stages | 5 | 1 to 2 |
 | Free fast RAM for the crash record, the heap object's fields, the button bits, the ATA device | 5 | 1 |
 | `count_all`, `eq_preset_choose`, `list_select` | 3 | 0.5 |
+
+0240 did every row of this table but three parts: the WAV decode path, the script and resource IDs `list.c` uses,
+and the row select, the ATA device's holder and the read-ahead's count. What is left of the map is about 3.5 to 5
+days, so the port from here is about 17 to 27 working days, before emulator and player tests.
 
 **Change the core beyond its addresses, about 13 to 22 days.**
 
@@ -459,9 +525,13 @@ Two findings bear on 0181's SDK design beyond the cost:
 
 ## Open
 
-- The 33 unfound entries, above. None needs a player to find.
-- Which core runs 1.3's decoder step 0x24ab48, and whether every codec's output passes 0x24ac30. Static work first;
+- Four unmatched entries: `wav_bytes_left`, `apple_list_select`, `cache_blocks` and the holder of `ATA_DEVICE`.
+  None needs a player to find.
+- 1.3's script IDs for the six globals `list.c` uses and the resource IDs of its screens table (0177's layout table).
+- Which core runs 1.3's decoder step 0x24ab48, and whether every codec's output passes 0x24ac78. Static work first;
   an emulator or a player settles it.
 - Whether 1.3's event loop 0x151714 runs in several tasks as 3.1.1's does, which matters for the core's
   same-task check before file access.
 - Whether 1.3's WAV decoder stops a slot early. Measuring it on a player is the final word.
+- Whether `apple_chapter_start` counts from 0 or 1 on 1.3, whether `apple_play_row` can queue the one row, and
+  whether the byte-offset conversion 0x18b3d4 drifts. The emulator settles all three.
