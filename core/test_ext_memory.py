@@ -23,7 +23,7 @@ import subprocess
 import sys
 import unittest
 
-from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB
+from paths import BUILD_EXT, EMU, EXTENSIONS, INSTALLER, REPO, SDK, STOCK, TESTLIB
 from build_ext import api_version
 from test_e2e import AREA_BYTES, HERE, run, samples
 
@@ -63,7 +63,7 @@ class ExtensionMemoryInEmulator(unittest.TestCase):
         run(sys.executable, HERE / "build.py", "--stock", STOCK, "--out", WORK / "core")
         cls.containers = {}
         for name in MVP:
-            run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, EXTENSIONS / name)
+            run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, EXTENSIONS / name)
             cls.containers[name] = (WORK / f"{name}.rbx").read_bytes()
         stock_area = WORK / "stock-area.bin"
         stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
@@ -105,7 +105,7 @@ class ExtensionMemoryInEmulator(unittest.TestCase):
         self.assertIn("end of script", self.log)
         load = self.load()
         self.assertNotIn("refuse ", load)
-        major, minor = api_version()
+        major, minor = api_version(SDK)
         for name in MVP:
             version = json.loads((EXTENSIONS / name / "extension.json").read_text())["version"]
             self.assertRegex(load, rf"(?im)^load {name}\.rbx version {re.escape(version)}: API {major}\.{minor}, ")

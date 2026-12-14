@@ -86,7 +86,7 @@ long audiobooks, and shows a crash screen. The core does twelve things.
 ```sh
 S=~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
 python3 core/build.py --stock $S [--version 0.1]
-python3 core/build_ext.py --stock $S extensions/hello
+python3 ../rainbos-tools/build_ext.py --stock $S --firmware . extensions/hello
 python3 core/test_e2e.py
 python3 core/test_eq.py
 python3 core/test_eq_speed.py
@@ -108,14 +108,19 @@ core is about 20 KiB, so `osos` outgrows the 236 bytes before `aupd`, and the in
 
 **The version on About.** The core hooks `0x766c4`, where the About screen has formatted Apple's version as a C
 string, and makes the Version row read `RainbOS <version>` in its place (ticket 0115). The
-version is built into the core: `tools/release.py` passes "X.Y" from its `vX.Y.Z` tag with `--version`, so release
+version is built into the core: rainbos-tools' `release.py` passes "X.Y" from its `vX.Y.Z` tag with `--version`, so release
 v0.2.0 reads `RainbOS 0.2`, and a build without it reads `RainbOS dev`. Safe boot shows the same row, since it is the core's.
 Apple's version is left out so that the label "Version" stays whole: with it, the text was too wide and Apple cut
 the label to "...". For the same reason `--version` takes up to 4 characters: in the emulator "RainbOS 0.10" and "RainbOS 1.0.1" leave
 the label whole, and "RainbOS 10.10" cuts it to "Vers...". A different version is a different core, so the installer rewrites the firmware for it.
 
-`build_ext.py` builds an extension folder into `build/ext/<name>.rbx`; see [Extensions](#extensions). Both
-builders give the same bytes for the same sources and stock binary.
+`build_ext.py`, in [rainbos-tools](https://github.com/rainbos-ipod/rainbos-tools), builds an extension folder into
+`build/ext/<name>.rbx`; see [Extensions](#extensions). Both builders give the same bytes for the same sources and
+stock binary, and both take the compiler flags, the instruction check and the stock binary's SHA-256 and layout
+from rainbos-tools (`toolchain.py` and `models.py`, under the model id `ipod-4g-mono`). `paths.py` finds
+rainbos-tools through `RAINBOS_TOOLS`, by default `rainbos-tools` beside this repository, and puts it on the import
+path; the tests run `build_ext.py` with `--model ipod-4g-mono --firmware` this repository, so they build against
+this `sdk/` whichever checkout they run in.
 
 The tests that boot the project's extensions with the core (`test_e2e.py`, `test_eq_speed.py`, `test_ext_memory.py`,
 `test_list_keys.py`, `test_now_playing_list.py` and `test_usb.py`) build them from the extensions repository, which
@@ -143,7 +148,7 @@ The test reads `heap.txt` and `load.txt`, and `heap1.txt` and `load1.txt` after 
 `chosen` lines and that the next boot keeps both files whole, checks the About screen's Version row in each run against hashes recorded from runs checked by eye: stock's
 `3.1.1`, the core's `RainbOS dev` and `RainbOS 0.1`, the same with Menu and Play held, and `Hello`
 with hello loaded, and builds the core and the extension twice to compare their hashes. It needs Apple's firmware, which is not in this repository, and built copies of rainbow-emu, the installer
-and testlib; `paths.py` finds them and names the variables that override each path, as
+and rainbos-tools' testlib; `paths.py` finds them and names the variables that override each path, as
 [Running the tests](../README.md#running-the-tests) lists. rainbow-emu is a separate repository, found through
 `RAINBOW_EMU` or in a checkout beside this one. A run takes about 10 s.
 
@@ -513,7 +518,7 @@ SDRAM; it takes no fast RAM but the record's.
 An extension is a folder with `extension.json` and C sources, such as [`extensions/hello`](../extensions/hello/),
 which shows "Hello" as the version on the About screen in place of the core's text. hello stays in this repository
 for the core's own tests; the project's other extensions live in
-[rainbos-extensions](https://github.com/rainbos-ipod/rainbos-extensions), which builds them with this `build_ext.py`. It includes [`sdk/rainbos.h`](../sdk/rainbos.h), the
+[rainbos-extensions](https://github.com/rainbos-ipod/rainbos-extensions), which builds them with rainbos-tools' `build_ext.py`. It includes [`sdk/rainbos.h`](../sdk/rainbos.h), the
 API, and calls Apple's functions by the names in [`sdk/apple.ld`](../sdk/apple.ld), the symbol file, which holds
 names and addresses only.
 

@@ -49,7 +49,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import HOOKS  # noqa: E402
-from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB, extension_folders  # noqa: E402
+from paths import BUILD_EXT, EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB, extension_folders  # noqa: E402
 from test_e2e import AREA_BYTES, FIRST_HOOK_ADDRESS_AT, HEADER, ID_AT, png_pixels, run, screen_rows  # noqa: E402
 
 WORK = REPO / "build/usb"
@@ -115,7 +115,7 @@ class UsbInEmulator(unittest.TestCase):
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, HERE / "build.py", "--stock", STOCK, "--out", WORK / "core")
         for ext in (*FOLDERS, *HOLDS):
-            run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, ext)
+            run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
         # Hello with its hook moved to the core's unmount site, under another name.
         taker = bytearray((WORK / "hello.rbx").read_bytes())
         struct.pack_into("<20s", taker, ID_AT, b"unmount")

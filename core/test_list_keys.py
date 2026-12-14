@@ -26,8 +26,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import build_ext  # noqa: E402
-from paths import EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import BUILD_EXT, EMU, EXTENSIONS, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+import build_ext  # noqa: E402, from rainbos-tools, which paths puts on sys.path
 from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
 
 WORK = REPO / "build/list-keys-test"
@@ -102,11 +102,11 @@ class ListKeysInEmulator(unittest.TestCase):
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, HERE / "build.py", "--stock", STOCK, "--out", WORK / "core")
         for ext in (EXTENSIONS / "up-next", EXTENSIONS / "hold-menu"):
-            run(sys.executable, HERE / "build_ext.py", "--stock", STOCK, "--out", WORK, ext)
+            run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
         stock_sites = build_ext.sites
-        build_ext.sites = lambda: {**stock_sites(), **SITES}
+        build_ext.sites = lambda sdk: {**stock_sites(sdk), **SITES}
         argv = sys.argv
-        sys.argv = ["build_ext.py", "--stock", str(STOCK), "--out", str(WORK), str(PROBE)]
+        sys.argv = ["build_ext.py", *map(str, BUILD_EXT[1:]), "--stock", str(STOCK), "--out", str(WORK), str(PROBE)]
         try:
             build_ext.main()
         finally:

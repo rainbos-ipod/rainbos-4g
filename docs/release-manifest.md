@@ -9,11 +9,11 @@ from the firmware release.
 
 - The firmware is tagged `vX.Y.Z`, SemVer without a pre-release or build part. About's Version row shows
   "RainbOS X.Y", and the row holds 4 characters before Apple cuts its label, so `X.Y` is at most 4 characters:
-  `0.2`, `1.10` and `10.0` fit, `10.10` does not. `tools/release.py` refuses a tag that doesn't.
+  `0.2`, `1.10` and `10.0` fit, `10.10` does not. rainbos-tools' `release.py` refuses a tag that doesn't.
 - The app is versioned `X.Y.Z`, from the installer workspace's `Cargo.toml`, which `tauri.conf.json` and the app
   inherit. It started at `0.1.0`, which installs only from a local folder. The first app that downloads a release
   from GitHub is `0.2.0`, so releases name it as the oldest app that can install them, through `MINIMUM_APP` in
-  `tools/release.py` or `--minimum-app`.
+  rainbos-tools' `release.py` or `--minimum-app`.
 
 ## The manifest, schema 1
 
@@ -62,26 +62,36 @@ whose size or SHA-256 differs. Nothing is written to the player until every file
 
 ## Building a release
 
-`tools/release.py --tag vX.Y.Z --stock Firmware-4.3.1.1` builds the folder the app reads locally,
-`build/release/`, with the manifest beside `release.json`. `--core-only` leaves out the extensions and the record of
+The release tools, `release.py` and `fetch_stock.py`, are in [rainbos-tools](https://github.com/rainbos-ipod/rainbos-tools),
+checked out beside this repository. `--model ipod-4g-mono`, the default, picks this model: the manifest's name and
+compatibility, the core's card and Apple's file; `--firmware` names this repository, or else `RAINBOS_FIRMWARE`, or
+else `rainbos-4g` beside rainbos-tools.
+
+`release.py --tag vX.Y.Z --stock Firmware-4.3.1.1` builds the folder the app reads locally,
+`build/release/` in this repository, with the manifest beside `release.json`. `--core-only` leaves out the extensions and the record of
 their versions; `--assets DIR` also writes the release's files, the manifest and what it lists and nothing else.
 `--check-assets DIR` checks such a folder: every listed file is present with its size and SHA-256, and nothing
 else is there.
 
-The workflow `.github/workflows/release.yml` runs on a pushed `vX.Y.Z` tag on a macOS runner. Apple's firmware is
-never in the repository: the workflow fetches it with `tools/fetch_stock.py` from the URL in the repository secret
+The workflow `.github/workflows/release.yml` runs on a pushed `vX.Y.Z` tag on a macOS runner. It checks out this
+repository and rainbos-tools side by side (the variables `RAINBOS_TOOLS_REPOSITORY` and `RAINBOS_TOOLS_REF` pick
+another, and the secret `RAINBOS_TOOLS_TOKEN` reads it while it is private). Apple's firmware is never in the
+repository: the workflow fetches it with rainbos-tools' `fetch_stock.py` from the URL in the repository secret
 `RAINBOS_STOCK_URL`, with `RAINBOS_STOCK_TOKEN` as a bearer token when the location needs one (for a private
 repository's release asset, use the asset's API URL and a token that can read it), and refuses a file whose SHA-256
 is not `Firmware-4.3.1.1`'s. It builds, deletes the firmware, checks the assets and creates a draft release with
 them, which the owner reviews and publishes. The app sees only published releases.
 
-Each step runs on a Mac with clang, `lld` and `arm-none-eabi-binutils`:
+Each step runs on a Mac with clang, `lld` and `arm-none-eabi-binutils`, from this repository with rainbos-tools
+beside it:
 
 ```sh
-python3 tools/test_release.py
-python3 tools/fetch_stock.py --url file://$HOME/ipod-research/4g-mono/stock/Firmware-4.3.1.1
-python3 tools/release.py --tag v0.2.0 --stock build/stock/Firmware-4.3.1.1 --core-only --assets build/release-assets
+T=../rainbos-tools
+python3 $T/test_release.py
+python3 $T/fetch_stock.py --model ipod-4g-mono --url file://$HOME/ipod-research/4g-mono/stock/Firmware-4.3.1.1
+python3 $T/release.py --model ipod-4g-mono --firmware . --tag v0.2.0 --stock build/stock/Firmware-4.3.1.1 --core-only \
+    --assets build/release-assets
 rm -rf build/stock
-python3 tools/release.py --check-assets build/release-assets
+python3 $T/release.py --model ipod-4g-mono --check-assets build/release-assets
 gh release create v0.2.0 build/release-assets/* --verify-tag --draft --title "RainbOS v0.2.0" --generate-notes
 ```

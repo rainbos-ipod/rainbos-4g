@@ -12,8 +12,8 @@ Apple's list functions to trim the Now Playing list's order caches, each write c
 bytes it replaces.
 With --stock, the build also checks those instructions against the stock binary itself.
 
-The About screen's Version row reads "RainbOS <version>" in place of Apple's 3.1.1. tools/release.py passes the
-release's version with --version; a developer build without it reads "RainbOS dev". The version
+The About screen's Version row reads "RainbOS <version>" in place of Apple's 3.1.1. rainbos-tools' release.py passes
+the release's version with --version; a developer build without it reads "RainbOS dev". The version
 is part of the core, so cores built with different versions differ.
 """
 
@@ -22,19 +22,21 @@ import hashlib
 import json
 import re
 import struct
-import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
-SDK = REPO / "sdk"
+sys.path.insert(0, str(HERE))
+from paths import MODEL, REPO, SDK  # noqa: E402, puts rainbos-tools on sys.path
+from models import model  # noqa: E402
+from toolchain import CFLAGS, check_instructions, run, symbols  # noqa: E402
+
 BASE = 0x356F20
-# SHA-256 of Apple's Firmware-4.3.1.1, as in the installer's model entry.
-STOCK_SHA256 = "5b5ce4e560ce03859a2ec30ca7f36ada01dd68e15ce0ca62b3bf847158378d58"
-# Image offset 0 is file offset 0x4600 in the stock binary.
-STOCK_IMAGE_AT = 0x4600
-STOCK_IMAGE_LEN = 0x356F14
+# Apple's Firmware-4.3.1.1, from the model table in rainbos-tools: its SHA-256, as in the installer's model entry,
+# and where Apple's code image is in it (image offset 0 is file offset 0x4600).
+STOCK_SHA256 = model(MODEL).stock_sha256
+STOCK_IMAGE_AT = model(MODEL).image_at
+STOCK_IMAGE_LEN = model(MODEL).image_len
 
 # Each hook site: image offset, the stock instruction there, the stub, and how the site enters it. A `bl` stub
 # runs the instruction it replaces and returns after the site; a `b` stub replaces the path from the site on.
@@ -280,65 +282,6 @@ def fast_eq_writes(blob, syms, stock):
                        "expect_sha256": stock_sha256})
     return writes
 # --- end of fast EQ ---
-
-
-CFLAGS = [
-    "--target=arm-none-eabi", "-mcpu=arm7tdmi", "-marm", "-mfloat-abi=soft", "-mno-unaligned-access",
-    "-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
-    "-ffunction-sections", "-fdata-sections", "-Os", "-std=c11", "-Wall", "-Wextra", "-Werror",
-]
-
-COND = r"(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?"
-# Every mnemonic the ARM7TDMI runs in ARM state, as GNU objdump prints them. Anything else is refused, which
-# catches MOVW, MOVT, BLX, CLZ, LDRD and the rest of ARMv5 and later.
-ARMV4T = [
-    rf"(?:and|eor|sub|rsb|add|adc|sbc|rsc|orr|bic|mov|mvn|lsl|lsr|asr|ror|rrx){COND}s?{COND}",
-    rf"(?:tst|teq|cmp|cmn){COND}",
-    rf"(?:mul|mla|umull|umlal|smull|smlal){COND}s?{COND}",
-    rf"(?:ldr|str){COND}(?:b|h|sb|sh|t|bt)?{COND}",
-    rf"(?:ldm|stm){COND}(?:ia|ib|da|db|fd|ed|fa|ea)?{COND}",
-    rf"(?:push|pop){COND}",
-    rf"swpb?{COND}",
-    rf"(?:b|bl|bx){COND}",
-    rf"(?:mrs|msr|svc|swi){COND}",
-]
-ARMV4T_RE = re.compile("^(?:" + "|".join(ARMV4T) + ")$")
-
-
-def run(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit(f"{' '.join(map(str, cmd))}\n{r.stdout}{r.stderr}")
-    return r.stdout
-
-
-def symbols(elf):
-    # --special-syms keeps the ARM mapping symbols, $a, $t and $d, which mark ARM code, Thumb code and data.
-    out = {}
-    for line in run(["arm-none-eabi-nm", "--special-syms", elf]).splitlines():
-        parts = line.split()
-        if len(parts) == 3:
-            out[parts[2]] = int(parts[0], 16)
-    return out
-
-
-def check_instructions(elf, syms):
-    """Refuses Thumb code and any instruction outside ARMv4T."""
-    thumb = [n for n in syms if n == "$t" or n.startswith("$t.")]
-    if thumb:
-        sys.exit("the core contains Thumb code, which the firmware never switches to")
-    bad = []
-    for line in run(["arm-none-eabi-objdump", "-d", elf]).splitlines():
-        m = re.match(r"^\s*[0-9a-f]+:\s+([0-9a-f]{8})\s+(\S+)", line)
-        if not m or m.group(2).startswith("."):
-            continue
-        word, mnemonic = m.groups()
-        # objdump calls both mov r0, r0 and ARMv6K's hint `nop`; only the first runs on the ARM7TDMI.
-        ok = word == "e1a00000" if mnemonic == "nop" else ARMV4T_RE.match(mnemonic)
-        if not ok:
-            bad.append(line.strip())
-    if bad:
-        sys.exit("the core uses instructions the ARM7TDMI cannot run:\n  " + "\n  ".join(bad))
 
 
 def branch(site, target, link):
