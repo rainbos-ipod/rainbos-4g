@@ -317,6 +317,11 @@ apple_codec_hp_cache = 0x1039052e; /* a halfword: the codec driver's last left i
 site_codec_write     = 0x16047c; /* 0x160478(driver, register, value) has pushed: r0 the codec driver, r1 the
                                     register, r2 the 9-bit value it is about to send over I2C and keep, which a hook
                                     may change; on every write, from any of its 31 callers; mov r5, r0 */
+site_reset_all_settings = 0xbec8c; /* ticket 0211: Settings > Reset All Settings, Reset chosen: 0xbec88, the native
+                                    behind it, has pushed; r0 the interface object. Next it puts the preferences
+                                    back to their defaults (0xbe738, then 0x8d9b8 clears + 8 to + 0xb44, so not
+                                    the ceiling at + 0xb48) and copies them to the interface (0xd6f00); its only
+                                    reference is the native function table, 0x1e012c; mov r4, r0 */
 apple_volume_set     = 0xa9d30;  /* (audio, level, balance, force): clamps the level to the ceiling and the balance
                                     to 0 to 100 and, if either changed or force is set, stores them and sends the
                                     codec driver the gain, as turning the wheel on Now Playing does: 0xa9d50,
