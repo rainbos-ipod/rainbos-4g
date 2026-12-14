@@ -41,5 +41,8 @@ DISK_FORMAT = os.environ.get("RAINBOW_DISK_FORMAT") or "fat32"
 
 
 def extension_folders(extensions=EXTENSIONS):
-    """Every first-party extension's folder, hello and the extensions repository's, by name."""
-    return sorted([HELLO, *(p.parent for p in extensions.glob("*/extension.json"))], key=lambda p: p.name)
+    """Every first-party extension's folder for the 4G mono, hello and the extensions repository's, by name: those
+    whose extension.json's `models` lists ipod-4g-mono, and those with no `models`, which are the 4G mono's only.
+    A release takes the same ones, through rainbos-tools' release.py."""
+    from release import extension_folders as for_model
+    return for_model(REPO, extensions, MODEL)
