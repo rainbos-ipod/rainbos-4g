@@ -214,7 +214,7 @@ anyone with a computer can delete the extension or its file.
 | Where | For and against |
 |---|---|
 | Apple's Preferences | no: 0xb3c bytes, written whole, so anything appended is dropped; its spare bytes on the 4G are not mapped; Reset All Settings rewrites it; and Apple saves it only after a play press (see [Settings items](settings-items.md)) |
-| **The extension's own file** | as Mono Audio and Custom EQ do; untouched by Reset All Settings; written when the setting changes |
+| **The extension's own file** | as Mono Audio and Custom EQ do; untouched by Apple's Reset All Settings, so the extension clears it itself (ticket 0211); written when the setting changes |
 
 A damaged file reads as Off in the other extensions. For a safety setting, a torn write should fall back to the
 previous limit, not to Off, so this one should use ipod-enhanced's pattern (R): two files, `RainbOS\vollim0.set`
@@ -224,8 +224,9 @@ limit is Off and `load.txt` says so. The list saves once when it closes, not at 
 spin the disk up each time. As in the core, nothing is written on FireWire or USB power: a change made on a charger
 holds until the next restart.
 
-Reset All Settings leaves the limit, as in ipod-enhanced and Pixo Plus (R). The product owner may prefer that reset
-clears it; that needs a hook on Apple's reset. Ticket 0208 built it this way and leaves the choice open.
+Ticket 0208 left the limit through Reset All Settings, as ipod-enhanced and Pixo Plus do (R). The product owner
+ruled that a reset clears it as it clears Apple's settings, and ticket 0211 hooks Apple's reset for it; see
+[Reset All Settings](#reset-all-settings-ticket-0211).
 
 ## Extension or core
 
@@ -354,12 +355,41 @@ the same sample for sample with and without the limit at 50%, under Flat, R & B 
 50% went to `vollim1.set`, generation 2, leaving the first. A good `vollim0.set` with a torn `vollim1.set` (12 bytes)
 read as 70%; two damaged files read as Off and `load.txt` said so.
 
+## Reset All Settings (ticket 0211)
+
+**Where 3.1.1 runs it (V).** Settings > Reset All Settings opens Apple's question, Cancel and Reset. Choosing Reset
+runs bytecode that calls native `0xbec88` on the interface object (`0x1041f138`); breakpoints on the dispatcher's
+two jumps into C, `0x951e0` and `0x95228`, logged it as the second native of the press, and a breakpoint on it hit
+on Reset and not at boot, on Cancel or when choosing English at first boot. Its only reference in the image is the
+native function table, at `0x1e012c`, so no native code calls it. It does, in order:
+
+1. `0xbec1c(interface + 0x1c)`, the music manager, whose `+0` is the preferences object: `0xbe738(preferences)`
+   calls `0x8d9b8(preferences + 8)`, which zeroes `0xb3c` bytes, `+8` to `+0xb44`, and writes the defaults, the
+   first-boot volume 108 at `+0x10` and the balance 50 at `+0x14` among them; then it clears `+0xb08` and sets
+   `+0xb44`. Then `0xe0d04`, `0xca3fc`, `0xe2e4c` on the manager and its callback at `+0x3c` (I: not traced
+   further).
+2. `0xd6f00(interface)`, which copies preferences into the interface, as it does once at boot.
+
+Apple then shows its language list, as at first boot (V, screenshot). The ceiling at preferences `+0xb48` lies past
+the cleared range, so Apple's reset leaves the extension's lowered ceiling (V: without the new hook, the top of the
+wheel after a reset from 70% still wrote `0x69`).
+
+**The site.** `site_reset_all_settings = 0xbec8c`, the native's `mov r4, r0` after its push, `r0` the interface
+object. A hook there runs once per Reset, in the task that runs the menu's bytecode, where the list's own save
+already writes files, and before Apple's defaults are written.
+
+**What Volume Limit does there.** It sets the limit to Off, clears the cap, puts the ceiling and the bar's copy
+(`+0x184c`) back to Apple's, and, when a limit was saved, writes Off to the file that does not hold the newest copy
+and then to the other, so both hold Off. Measured in the emulator with `volume-limit/test_volume_limit.py`: after
+70% and a Reset, Settings showed Off, `vollim1.set` held Off at generation 2 and `vollim0.set` Off at generation
+3, and a 0 dBFS tone at the top of the wheel reached the headphones at `0x7b`, -1.01 dB RMS; booted again, the
+limit read Off and the top was `0x7b` again. With Cancel in place of Reset, 70% held through a restart.
+
 ## Not settled
 
 1. Where the trim comes from, and how 3.1.1 applies Sound Check. The cap covers both either way.
 2. Which registers mode 3 writes, and whether the dock's line out is mode 3. The emulator never wrote them.
-3. Whether Reset All Settings should clear the limit: the product owner's call.
-4. Everything [On the player](#on-the-player) lists: the emulator's codec model has no analog side, no zero cross and
+3. Everything [On the player](#on-the-player) lists: the emulator's codec model has no analog side, no zero cross and
    no dock.
 
 ## Method
@@ -375,3 +405,8 @@ Ticket 0208 used rainbow-emu's codec log and headphone recording, its `examples/
 static RAM at 150 ms searched for words holding the objects' addresses. The extension's test,
 `volume-limit/test_volume_limit.py` in rainbos-extensions, makes the measurements above. Scratch files were in
 `~/ipod-research/4g-mono/work/0208/` and are deleted.
+
+Ticket 0211 found the reset with `examples/break_log.rs`: `--break` on the native dispatcher's jumps, `0x951e0` and
+`0x95228`, armed just before Reset was pressed, then `--break 0xbec88` and `0xbe738` armed from reset through a boot,
+a Cancel and a Reset; capstone read the functions it calls and searched the image for references to them. Scratch
+files were in `~/ipod-research/4g-mono/work/0211/` and are deleted.
