@@ -31,6 +31,20 @@ apple_find_global    = 0x94bd0;  /* (scope, tagged ID, &slot): slot holds nil fi
                                     bit 0 set */
 apple_call           = 0x12e068; /* (scope, [function + 0x34], nargs, argv, &result) runs a script function */
 
+/* Script IDs extensions use, ticket 0231. A script's functions and globals are numbered per build, so each
+   model's numbers are its own; extensions write APPLE_LD(name) for them. */
+apple_global_controller      = 0x99d;  /* G[0x99d], the screen controller */
+apple_global_list            = 0x99e;  /* G[0x99e], the list */
+apple_global_browse          = 0x9ad;  /* G[0x9ad], the browse object */
+apple_function_default_keys  = 0x79e;  /* restores Play/Pause's default keys */
+apple_function_push          = 0x74a;  /* (screen) pushes a screen */
+apple_function_back          = 0x744;  /* Menu's back */
+apple_function_artists       = 0x83a;  /* Music > Artists, the item's action */
+apple_function_artists_click = 0x83d;  /* Artists' handler for (3, 0x6f), a click on a row */
+apple_function_artists_2_6f  = 0x83e;  /* Artists' handler for (2, 0x6f) */
+apple_function_artists_3_10  = 0x83f;  /* Artists' handler for (3, 0x10) */
+apple_function_audiobooks    = 0x812;  /* Music > Audiobooks, the item's action */
+
 /* Natives of the screen controller G[0x99d], the list G[0x99e] and the browse object G[0x9ad], called with their
  * C object as this. Keys are a phase and a code, the RAINBOS_KEY_ names in rainbos.h: (3, 0x6e) is releasing Menu
  * and (3, 0x6f) releasing Select, a click on a row. Handlers are tagged function IDs. 
@@ -331,6 +345,11 @@ apple_volume_set     = 0xa9d30;  /* (audio, level, balance, force): clamps the l
    Menu, has its code-length half-word and first 14 code bytes in the four words from here. Bytecode, not an
    instruction, so not a site. */
 apple_script_hold_menu = 0x1bb168;
+/* The IDs its bytecode names, ticket 0231: script IDs and a native member number differ between models. */
+apple_global_hold      = 0x9ac;   /* G[0x9ac], the hold handler's object */
+apple_member_backlight = 0xcd;    /* its member, the backlight toggle 2120 runs */
+apple_function_quiet   = 0x74c;   /* script 1868, (function): runs it with screen animations off */
+apple_function_home    = 0x73f;   /* script 1855: unwinds the screen history to the main menu's node */
 
 /* Custom EQ, ticket 0073 (docs/research/audio-path-and-eq.md). The EQ's filter records: Apple's 4G table of 55, the
    word that counts them, and the word 0x154074 sets at start-up to the table the loader reads. */
