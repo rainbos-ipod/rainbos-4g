@@ -57,6 +57,10 @@ apple_view_genres            = 0x2612; /* View: the Genres list screen */
 apple_view_playlists         = 0x260d; /* View: the Playlists list screen */
 apple_view_list_header       = 0x261d; /* View: the header above a list */
 apple_view_title             = 0x261f; /* View: the title element a list screen's title goes in */
+apple_string_np_counter      = 0x3326; /* Str: Now Playing's counter, such as 3 of 12 */
+apple_string_notes_title     = 0x5001; /* Str: the show notes' title */
+apple_string_notes_length    = 0x5002; /* Str: the show notes' length */
+apple_string_notes_text      = 0x5004; /* Str: the show notes' description */
 
 /* Natives of the screen controller G[0x99d], the list G[0x99e] and the browse object G[0x9ad], called with their
  * C object as this. Keys are a phase and a code, the RAINBOS_KEY_ names in rainbos.h: (3, 0x6e) is releasing Menu
