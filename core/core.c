@@ -1225,23 +1225,27 @@ static int sane_header(const struct rbx_header *h)
 }
 
 /* Whether the container's tables are unusable: a relocation or handler outside the image, or two hooks at one
- * site. Puts the reason on the log line. */
-static int bad_tables(const struct rbx_header *h, const struct rbx_hook *hooks, const u32 *relocs)
+ * site. Puts the reason on the log line when report, so a first, private check stays off the log (ticket 0290). */
+static int bad_tables(const struct rbx_header *h, const struct rbx_hook *hooks, const u32 *relocs, int report)
 {
     for (u32 i = 0; i < h->n_relocs; i++)
         if (!in_image(relocs[i], h->image)) {
-            put("a relocation outside the image");
+            if (report)
+                put("a relocation outside the image");
             return 1;
         }
     for (u32 i = 0; i < h->n_hooks; i++) {
         if (!in_image(hooks[i].handler, h->image)) {
-            put("a hook handler outside the image");
+            if (report)
+                put("a hook handler outside the image");
             return 1;
         }
         for (u32 j = 0; j < i; j++)
             if (hooks[j].address == hooks[i].address) {
-                put("two hooks at ");
-                put_site(&hooks[i]);
+                if (report) {
+                    put("two hooks at ");
+                    put_site(&hooks[i]);
+                }
                 return 1;
             }
     }
@@ -1346,41 +1350,90 @@ static void load_extension(const char *name)
         end_log();
         return;
     }
-    u32 rest = h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4 + h.image;
-    u8 *file = counted_alloc(OWNER_CORE, rest);
-    int got = file ? apple_read(fd, file, rest) : 0;
-    struct rbx_version version = {0};
-    if (got != (int)rest || apple_read(fd, &version, sizeof version) != (int)sizeof version)
-        version.magic = 0;
     apple_close(fd);
-    if (got != (int)rest) {
+
+    /* The body reaches the core through Apple's disk code, whose boot window spoiled the first read of a sound
+     * file on the owner's Mac-formatted player (tickets 0290, 0202). So a body whose tables are damaged is read
+     * once more before the file is refused, and every load and refusal of a read body names the sums, so the
+     * load log says which bytes reached the core. A file is never read a third time. Refusals of a fact, an
+     * older API or a duplicate or a full table or a quarantined file, stay with the first read. */
+    u32 rest = h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4 + h.image;
+    u32 file_bytes = 0, file_sum = 0, first_sum = 0;
+    struct rbx_version version = {0};
+    u8 scratch[sizeof h], *file;
+    const struct rbx_hook *hooks;
+    const u32 *relocs;
+    const u8 *image;
+    u32 read = 0;
+    for (;;) {
+        read++;
+        version.magic = 0;
+        int bfd = apple_open(apple_current_volume(), path, OPEN_READ);
+        if (bfd < 0) {
+            refuse(name, "damaged");
+            put("open error ");
+            put_dec(-bfd);
+            end_log();
+            return;
+        }
+        int ok = apple_read(bfd, scratch, sizeof scratch) == (int)sizeof scratch;
+        file = counted_alloc(OWNER_CORE, rest);
+        if (!file) {
+            apple_close(bfd);
+            refuse(name, "memory");
+            put("out of memory for ");
+            put_dec(rest);
+            put(" bytes");
+            end_log();
+            return;
+        }
+        int got = ok ? apple_read(bfd, file, rest) : 0;
+        if (got != (int)rest || apple_read(bfd, &version, sizeof version) != (int)sizeof version)
+            version.magic = 0;
+        apple_close(bfd);
+        if (got != (int)rest) {
+            counted_free(file);
+            if (read < 2)
+                continue;
+            refuse(name, "damaged");
+            put(ok ? "the file is shorter than its header says, " : "the file could not be read, ");
+            put_dec(rest + sizeof h);
+            put(" bytes");
+            end_log();
+            return;
+        }
+        file_bytes = sizeof h + rest;
+        file_sum = crash_sum(file, rest, crash_sum(&h, sizeof h, CRASH_SUM_START));
+        if (version.magic == RBX_VERSION_MAGIC) {
+            file_bytes += sizeof version;
+            file_sum = crash_sum(&version, sizeof version, file_sum);
+        }
+        if (crash_skipped(name, file_bytes, file_sum)) {
+            counted_free(file);
+            refuse(name, "crashed");
+            put("it crashed the player (RainbOS\\crash.txt); a changed file loads again, sum ");
+            put_hex(file_sum);
+            end_log();
+            return;
+        }
+        hooks = (const struct rbx_hook *)file;
+        relocs = (const u32 *)(file + h.n_hooks * RBX_HOOK_BYTES);
+        image = file + h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4;
+        if (!bad_tables(&h, hooks, relocs, 0))
+            break;
         counted_free(file);
-        refuse(name, file ? "damaged" : "memory");
-        put(file ? "the file is shorter than its header says, " : "out of memory for ");
-        put_dec(rest + (file ? sizeof h : 0));
-        put(" bytes");
+        if (read == 1) {
+            first_sum = file_sum;
+            continue;
+        }
+        refuse(name, "damaged");
+        bad_tables(&h, hooks, relocs, 1);
+        put(", sum ");
+        put_hex(first_sum);
+        put(" then ");
+        put_hex(file_sum);
+        put(" on two reads");
         end_log();
-        return;
-    }
-    u32 file_bytes = sizeof h + rest, file_sum = crash_sum(file, rest, crash_sum(&h, sizeof h, CRASH_SUM_START));
-    if (version.magic == RBX_VERSION_MAGIC) {
-        file_bytes += sizeof version;
-        file_sum = crash_sum(&version, sizeof version, file_sum);
-    }
-    if (crash_skipped(name, file_bytes, file_sum)) {
-        counted_free(file);
-        refuse(name, "crashed");
-        put("it crashed the player (RainbOS\\crash.txt); a changed file loads again");
-        end_log();
-        return;
-    }
-    const struct rbx_hook *hooks = (const struct rbx_hook *)file;
-    const u32 *relocs = (const u32 *)(file + h.n_hooks * RBX_HOOK_BYTES);
-    const u8 *image = file + h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4;
-    refuse(name, "damaged");
-    if (bad_tables(&h, hooks, relocs)) {
-        end_log();
-        counted_free(file);
         return;
     }
     line_len = 0;
@@ -1445,6 +1498,12 @@ static void load_extension(const char *name)
     put_dec(bytes);
     put(" bytes at ");
     put_hex((u32)block);
+    put(", sum ");
+    put_hex(file_sum);
+    if (read > 1) {
+        put(", recovered on the second read; the first summed ");
+        put_hex(first_sum);
+    }
     end_log();
 
     u32 me = n_exts;
