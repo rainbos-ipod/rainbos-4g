@@ -297,6 +297,16 @@ void *memcpy(void *d, const void *src, unsigned n)
     return d;
 }
 
+/* Whether two runs of bytes are the same. */
+static int same_bytes(const void *a, const void *b, u32 n)
+{
+    const u8 *x = a, *y = b;
+    for (u32 i = 0; i < n; i++)
+        if (x[i] != y[i])
+            return 0;
+    return 1;
+}
+
 static void init(void)
 {
     if (bss_ready)
@@ -1350,15 +1360,16 @@ static void load_extension(const char *name)
         end_log();
         return;
     }
-    apple_close(fd);
-
     /* The body reaches the core through Apple's disk code, whose boot window spoiled the first read of a sound
-     * file on the owner's Mac-formatted player (tickets 0290, 0202). So a body whose tables are damaged is read
-     * once more before the file is refused, and every load and refusal of a read body names the sums, so the
-     * load log says which bytes reached the core. A file is never read a third time. Refusals of a fact, an
-     * older API or a duplicate or a full table or a quarantined file, stay with the first read. */
+     * file on the owner's Mac-formatted player (tickets 0290, 0202). A body that does not read whole, or whose
+     * tables fail the checks, is read once more before the file is refused. A file is never read a third time.
+     * Every load and every refusal of a whole body names the sum of the bytes that reached the core, so the
+     * load log says what arrived. The first read keeps its open file; a second read opens again, and its header
+     * must match the checked one. Refusals of another API, a duplicate, a full table or a file marked as
+     * crashed stay with the first read: those bodies read whole. */
     u32 rest = h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4 + h.image;
     u32 file_bytes = 0, file_sum = 0, first_sum = 0;
+    int first_ok = 0;
     struct rbx_version version = {0};
     u8 scratch[sizeof h], *file;
     const struct rbx_hook *hooks;
@@ -1368,15 +1379,20 @@ static void load_extension(const char *name)
     for (;;) {
         read++;
         version.magic = 0;
-        int bfd = apple_open(apple_current_volume(), path, OPEN_READ);
-        if (bfd < 0) {
-            refuse(name, "damaged");
-            put("open error ");
-            put_dec(-bfd);
-            end_log();
-            return;
+        int bfd = fd;
+        int ok = 1;
+        if (read > 1) {
+            bfd = apple_open(apple_current_volume(), path, OPEN_READ);
+            if (bfd < 0) {
+                refuse(name, "damaged");
+                put("open error ");
+                put_dec(-bfd);
+                end_log();
+                return;
+            }
+            ok = apple_read(bfd, scratch, sizeof scratch) == (int)sizeof scratch &&
+                 same_bytes(scratch, &h, sizeof h);
         }
-        int ok = apple_read(bfd, scratch, sizeof scratch) == (int)sizeof scratch;
         file = counted_alloc(OWNER_CORE, rest);
         if (!file) {
             apple_close(bfd);
@@ -1396,9 +1412,13 @@ static void load_extension(const char *name)
             if (read < 2)
                 continue;
             refuse(name, "damaged");
-            put(ok ? "the file is shorter than its header says, " : "the file could not be read, ");
+            put(ok ? "the file is shorter than its header says, " : "its header did not read the same twice, ");
             put_dec(rest + sizeof h);
             put(" bytes");
+            if (first_ok) {
+                put(", the first read summed ");
+                put_hex(first_sum);
+            }
             end_log();
             return;
         }
@@ -1407,6 +1427,10 @@ static void load_extension(const char *name)
         if (version.magic == RBX_VERSION_MAGIC) {
             file_bytes += sizeof version;
             file_sum = crash_sum(&version, sizeof version, file_sum);
+        }
+        if (read == 1) {
+            first_sum = file_sum;
+            first_ok = 1;
         }
         if (crash_skipped(name, file_bytes, file_sum)) {
             counted_free(file);
@@ -1421,19 +1445,22 @@ static void load_extension(const char *name)
         image = file + h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4;
         if (!bad_tables(&h, hooks, relocs, 0))
             break;
-        counted_free(file);
-        if (read == 1) {
-            first_sum = file_sum;
+        if (read == 1)
             continue;
-        }
         refuse(name, "damaged");
         bad_tables(&h, hooks, relocs, 1);
         put(", sum ");
-        put_hex(first_sum);
-        put(" then ");
-        put_hex(file_sum);
-        put(" on two reads");
+        if (first_ok) {
+            put_hex(first_sum);
+            put(" then ");
+            put_hex(file_sum);
+            put(" on two reads");
+        } else {
+            put_hex(file_sum);
+            put(" after a first read that did not complete");
+        }
         end_log();
+        counted_free(file);
         return;
     }
     line_len = 0;
@@ -1453,6 +1480,8 @@ static void load_extension(const char *name)
                 put(", not ");
                 put_hex(hooks[i].expect);
             }
+            put(", sum ");
+            put_hex(file_sum);
             end_log();
             counted_free(file);
             return;
@@ -1501,8 +1530,11 @@ static void load_extension(const char *name)
     put(", sum ");
     put_hex(file_sum);
     if (read > 1) {
-        put(", recovered on the second read; the first summed ");
-        put_hex(first_sum);
+        put(", recovered on the second read");
+        if (first_ok) {
+            put("; the first read summed ");
+            put_hex(first_sum);
+        }
     }
     end_log();
 

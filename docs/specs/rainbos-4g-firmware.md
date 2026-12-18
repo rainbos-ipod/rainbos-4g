@@ -87,7 +87,10 @@ see [the TCmd findings](../research/tcmd-bytecode.md#side-finding-initialised-da
   refuses one built for another API major or a newer minor; one whose header gives sizes out of bounds (more than
   64 hooks, an image or `.bss` over 1 MiB, more relocations than the image has words, an entry point outside the
   image); one shorter than its header says; one with a relocation or handler outside the image or two hooks at one
-  site; and one where any hook's site does not hold the instruction it expects. A refused extension changes
+  site; and one where any hook's site does not hold the instruction it expects. A body that does not read whole,
+  or whose tables fail the checks, is read once more before the file is refused: Apple's boot window spoiled
+  early reads on the owner's Mac-formatted player (tickets 0290, 0202). The load log names the sum of the bytes
+  each read brought. A refused extension changes
   nothing. Otherwise the loader puts the image, its `.bss` and one trampoline per hook in a single heap block,
   relocates it, calls the extension's `rainbos_init` with the API table, and then points each site at its
   trampoline.

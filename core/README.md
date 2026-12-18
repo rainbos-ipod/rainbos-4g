@@ -768,7 +768,7 @@ only, as `heap.txt` is. `load1.txt` to `load4.txt` keep the four boots before; s
 RainbOS 4G loader, API 1.8
 refuse BIG.RBX: damaged: its header gives sizes the loader does not accept
 refuse CUT.RBX: damaged: the file is shorter than its header says, 488 bytes
-load HELLO.RBX version 1.1: API 1.8, 1 hook, 428 bytes at 0x11f2bbf8
+load HELLO.RBX version 1.1: API 1.8, 1 hook, 428 bytes at 0x11f2bbf8, sum 0x92ab31c0
 hello: Music ends with Hello
 hook about_version_counted at 0x766d4
 refuse HELLO2.RBX: duplicate: hello is loaded from HELLO.RBX
@@ -783,6 +783,13 @@ A loaded extension reads `load <name> version <major.minor>: API ...`, or `load 
 built before versions. A refusal reads `refuse <name>: <reason>: <detail>`, the reason one of those under [Loading one](#extensions). A
 site that holds something other than the expected instruction gives
 `refuse <name>: differs: <site> at <address> holds <word>, not <word>`.
+
+Apple's boot window can spoil a read on a Mac-formatted volume, so a body that does not read whole, or whose
+tables fail the checks, is read once more before the file is refused (tickets 0290, 0202). Every load and every
+refusal of a whole body ends with `sum <hex>`, the sum of the bytes that reached the core. A refusal after two
+whole reads gives both, `sum 0xA then 0xB on two reads`; equal sums say the file itself is damaged, different
+sums say the window spoiled the first read. A load recovered on the second read says
+`recovered on the second read; the first read summed <hex>`.
 
 With Menu and Play held, the second line is `safe boot: held, no extensions loaded`. Without the folder it is
 `no RainbOS\ext folder` and the error. Names are as the directory lists them: FAT short names come back in

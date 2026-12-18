@@ -327,7 +327,7 @@ class CoreInEmulator(unittest.TestCase):
 
     def test_an_extension_whose_hook_site_holds_another_instruction_is_refused(self):
         self.assertRegex(self.load("bad"), rf"(?im)^refuse badsite\.rbx: differs: {self.hello_site} holds "
-                                           rf"{self.stock_site:#x}, not {self.stock_site ^ 1:#x}$")
+                                           rf"{self.stock_site:#x}, not {self.stock_site ^ 1:#x}, sum 0x[0-9a-f]{{1,8}}$")
         self.assertEqual(version_row(self.about("bad")), VERSION_ROW_DEV)
 
     def test_an_extension_that_hooks_one_site_twice_is_refused(self):
@@ -346,11 +346,12 @@ class CoreInEmulator(unittest.TestCase):
         load = self.load("ext")
         first = re.search(r"(?im)^load (hello2?\.rbx)\b", load)
         self.assertIsNotNone(first, load)
-        self.assertRegex(load, rf"(?im)^refuse other\.rbx: taken: {self.hello_site} is taken by {first.group(1)}$")
+        self.assertRegex(load, rf"(?im)^refuse other\.rbx: taken: {self.hello_site} is taken by {first.group(1)},"
+                                r" sum 0x[0-9a-f]{1,8}$")
 
     def test_an_extension_hooking_a_site_the_core_holds_is_refused_with_the_core_as_holder(self):
         self.assertRegex(self.load("ext"), rf"(?im)^refuse coresite\.rbx: taken: resource_exit at {CORE_SITE:#x} is "
-                                           r"taken by the core$")
+                                           r"taken by the core, sum 0x[0-9a-f]{1,8}$")
 
     def test_an_extension_built_for_another_api_major_version_or_a_newer_minor_is_refused(self):
         major, minor = api_version(SDK)

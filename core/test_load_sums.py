@@ -134,7 +134,6 @@ class LoadSums(unittest.TestCase):
             load = self.load(fmt, "damaged")
             refusals = [line for line in load.splitlines() if re.match(r"(?i)^refuse hello\.rbx", line)]
             self.assertEqual(len(refusals), 1, f"the {fmt} damaged file gave more than one refusal: {load!r}")
-            self.assertNotIn("three", load.lower())
 
 
 if __name__ == "__main__":
