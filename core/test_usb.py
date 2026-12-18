@@ -255,7 +255,7 @@ class UsbInEmulator(unittest.TestCase):
 
     def test_the_unmount_site_is_the_cores(self):
         self.assertRegex(self.loads["hold"], rf"(?im)^refuse unmount\.rbx: taken: disk_mode_unmount at "
-                                             rf"{UNMOUNT_SITE:#x} is taken by the core$")
+                                             rf"{UNMOUNT_SITE:#x} is taken by the core, sum 0x[0-9a-f]{{1,8}}$")
 
     def test_album_art_shows_the_art_again_after_unplugging(self):
         self.assertIn("album-art: Now Playing shows art from covers.bin", self.loads["all"])
