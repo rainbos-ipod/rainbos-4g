@@ -313,7 +313,8 @@ class CoreInEmulator(unittest.TestCase):
     def test_the_extension_loads_and_its_hook_shows_hello_on_the_about_screen(self):
         load = self.load("ext")
         self.assertRegex(load,
-                         rf"(?im)^load hello2?\.rbx version {HELLO_VERSION}: API {API}, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
+                         rf"(?im)^load hello2?\.rbx version {HELLO_VERSION}: API {API}, 1 hook, \d+ bytes "
+                         rf"at 0x1[0-9a-f]+, sum 0x[0-9a-f]{{1,8}}$")
         self.assertIn(f"hook {self.hello_site}", load)
         self.assertIn("hello: the About screen's version reads Hello", load)
         self.assertEqual(version_row(self.about("ext")), VERSION_ROW_HELLO)
@@ -330,7 +331,9 @@ class CoreInEmulator(unittest.TestCase):
         self.assertEqual(version_row(self.about("bad")), VERSION_ROW_DEV)
 
     def test_an_extension_that_hooks_one_site_twice_is_refused(self):
-        self.assertRegex(self.load("bad"), rf"(?im)^refuse twice\.rbx: damaged: two hooks at {self.hello_site}$")
+        self.assertRegex(self.load("bad"),
+                         rf"(?im)^refuse twice\.rbx: damaged: two hooks at {self.hello_site}, "
+                         rf"sum 0x[0-9a-f]{{1,8}} then 0x[0-9a-f]{{1,8}} on two reads$")
 
     def test_a_second_copy_of_a_loaded_extension_is_refused_as_a_duplicate(self):
         load = self.load("ext")
@@ -392,7 +395,8 @@ class CoreInEmulator(unittest.TestCase):
         load = self.load("items")
         version = re.escape(json.loads((EXTENSIONS / "album-artists/extension.json").read_text())["version"])
         self.assertRegex(load, rf"(?im)^load album-artists\.rbx version {version}: API {API}, ")
-        self.assertRegex(load, rf"(?im)^load oldhello\.rbx: API {API}, 1 hook, \d+ bytes at 0x1[0-9a-f]+$")
+        self.assertRegex(load, rf"(?im)^load oldhello\.rbx: API {API}, 1 hook, \d+ bytes at 0x1[0-9a-f]+,"
+                               rf" sum 0x[0-9a-f]{{1,8}}$")
 
     def test_two_extensions_add_items_to_one_menu_through_the_core(self):
         load = self.load("items")
