@@ -1213,6 +1213,19 @@ static void refuse(const char *name, const char *reason)
     put(": ");
 }
 
+static void put_read_sums(u32 first_sum, int first_ok, u32 file_sum, u32 read)
+{
+    put(", sum ");
+    if (read > 1 && first_ok) {
+        put_hex(first_sum);
+        put(" then ");
+        put_hex(file_sum);
+        put(" on two reads");
+    } else {
+        put_hex(file_sum);
+    }
+}
+
 /* Whether word, at site, is a branch, with or without link, into the core's image: a site the core holds. */
 static int core_branch(u32 site, u32 word)
 {
@@ -1435,8 +1448,8 @@ static void load_extension(const char *name)
         if (crash_skipped(name, file_bytes, file_sum)) {
             counted_free(file);
             refuse(name, "crashed");
-            put("it crashed the player (RainbOS\\crash.txt); a changed file loads again, sum ");
-            put_hex(file_sum);
+            put("it crashed the player (RainbOS\\crash.txt); a changed file loads again");
+            put_read_sums(first_sum, first_ok, file_sum, read);
             end_log();
             return;
         }
@@ -1445,8 +1458,10 @@ static void load_extension(const char *name)
         image = file + h.n_hooks * RBX_HOOK_BYTES + h.n_relocs * 4;
         if (!bad_tables(&h, hooks, relocs, 0))
             break;
-        if (read == 1)
+        if (read == 1) {
+            counted_free(file);
             continue;
+        }
         refuse(name, "damaged");
         bad_tables(&h, hooks, relocs, 1);
         put(", sum ");
@@ -1480,8 +1495,7 @@ static void load_extension(const char *name)
                 put(", not ");
                 put_hex(hooks[i].expect);
             }
-            put(", sum ");
-            put_hex(file_sum);
+            put_read_sums(first_sum, first_ok, file_sum, read);
             end_log();
             counted_free(file);
             return;
@@ -1497,6 +1511,7 @@ static void load_extension(const char *name)
         put("out of memory for ");
         put_dec(bytes);
         put(" bytes");
+        put_read_sums(first_sum, first_ok, file_sum, read);
         end_log();
         return;
     }
