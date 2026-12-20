@@ -111,6 +111,10 @@ class MemoryInEmulator(unittest.TestCase):
         self.assertEqual([(x["event"], x.get("cache_blocks")) for x in s[:2]], [("boot", "0"), ("import", "0")], report)
         ticks = self.ticks(name)
         self.assertGreaterEqual(len(ticks), 2, report)
+        counts = {tick["cache_blocks"] for tick in ticks}
+        # The cache is sized once, at its fill, and never resized: the count Apple's driver reports is the same at
+        # every tick (ticket 0291). A count that moves would mean the driver takes blocks back or asks for more.
+        self.assertEqual(len(counts), 1, report)
         for tick in ticks:
             # 95 blocks at 100 tracks in the research.
             self.assertGreaterEqual(int(tick["cache_blocks"]), 90, report)
