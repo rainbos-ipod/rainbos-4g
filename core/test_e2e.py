@@ -10,8 +10,9 @@ hooks the same site, a copy that hooks a site the core holds, a copy marked API 
 minor, and two malformed copies: one cut short and one whose header claims 2^30 relocations. The load log gives each
 refusal's reason from the loader's fixed list. The
 bad-site disk holds no hello, only a copy expecting another instruction at its site and a copy that hooks its
-site twice. The runs: the extension disk with and without Menu+Play held from reset, the bad-site disk, the plain
-disk, and the plain disk on USB power. Each run opens the About screen and saves it; the test reads
+site twice. The runs: the extension disk with Menu+Play held from reset and without them, the plain disk with them
+let go before the parse check, the bad-site disk, the plain disk, and the plain disk on USB power. Each run opens the
+About screen and saves it; the test reads
 RainbOS/heap.txt and RainbOS/load.txt back off each disk. A sixth run boots a disk holding hello and the
 research/0035-menu-function extension, chooses Music, Composers three times and runs on through two more ticks; a
 seventh boots the disk it saved and checks that heap1.txt and load1.txt keep that session's logs. An eighth boots a
@@ -58,6 +59,9 @@ RUN = ("wait 12s\npress select\nwait 1s\nturn 9\nwait 500ms\nturn 9\nwait 500ms\
        "press select\nwait 1s\nscreenshot about.png\nwait 9s\n")
 # Both start with the same 2 s, so that the screens they save can be compared.
 HELD = "down menu\ndown play\nwait 2s\nup menu\nup play\n" + RUN
+# Held from reset, then let go after the wheel task sets up (about 37 ms in rainbow-emu) and before the parse
+# driver asks again (about 105 ms): the early wheel check keeps the safe boot (ticket 0169).
+EARLY = "down menu\ndown play\nwait 80ms\nup menu\nup play\n" + RUN
 PLAIN = "wait 2s\n" + RUN
 # Choose English, then Music; spend the wheel's first four positions, then go down six rows to Composers, five
 # positions a row, and choose it 3 times, ending about 17 s after reset; then keep running through the ticks at
@@ -259,7 +263,8 @@ class CoreInEmulator(unittest.TestCase):
             cls.reports[name], cls.loads[name] = cls.files[name, "heap.txt"], cls.files[name, "load.txt"]
 
         runs = {name: start(name, script, power, disk, *firmware) for name, script, power, disk, *firmware in (
-            ("held", HELD, "battery", ext_disk), ("ext", PLAIN, "battery", ext_disk), ("bad", PLAIN, "battery", bad_disk),
+            ("held", HELD, "battery", ext_disk), ("early", EARLY, "battery", disk),
+            ("ext", PLAIN, "battery", ext_disk), ("bad", PLAIN, "battery", bad_disk),
             ("plain", PLAIN, "battery", disk), ("usb", PLAIN, "usb", disk),
             ("menu", MENU, "battery", WORK / "lib100-menu.img"),
             ("items", ITEMS, "battery", WORK / "lib100-items.img"),
@@ -299,8 +304,12 @@ class CoreInEmulator(unittest.TestCase):
 
     def test_a_steady_hold_from_reset_reaches_the_check_through_the_wheel_not_the_driver(self):
         # rainbow-emu, like the player, reports a button held since reset only when asked (ticket 0169).
-        self.assertIn("safe boot: held (buttons 0x18, wheel 0x18, driver 0x0,", self.report("held"))
-        self.assertIn("safe boot: not held (buttons 0x0, wheel 0x0, driver 0x0,", self.report("plain"))
+        self.assertIn("safe boot: held (buttons 0x18, wheel 0x18, driver 0x0, early 0x18,", self.report("held"))
+        self.assertIn("safe boot: not held (buttons 0x0, wheel 0x0, driver 0x0, early 0x0,", self.report("plain"))
+
+    def test_a_hold_let_go_before_the_parse_check_is_still_safe(self):
+        self.assertIn("safe boot: held (buttons 0x0, wheel 0x0, driver 0x0, early 0x18,",
+                      self.report("early"))
 
     def test_nothing_is_written_on_external_power_where_a_host_may_have_the_volume(self):
         self.assertIsNone(self.reports["usb"], self.reports["usb"])

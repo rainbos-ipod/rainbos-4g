@@ -46,6 +46,7 @@ HOOKS = [
     (0x07CDEC, 0xE5954020, "hook_event", "bl"),   # ldr r4, [r5, #0x20]: the interface task's event loop
     (0x094B7C, 0xE3A01360, "hook_lookup", "b"),   # mov r1, #0x80000001: the global lookup's not-found exit
     (0x0755D8, 0xE59D0004, "hook_resource", "bl"),  # ldr r0, [sp, #4]: the resource lookup's exit
+    (0x159B0C, 0xE3A06000, "hook_wheel_start", "bl"),  # mov r6, #0: the click wheel task after its setup
     (0x1059BC, 0xE3A00001, "hook_eq_precut", "bl"),  # mov r0, #1: the EQ loader, before it marks the block ready
     (0x0E049C, 0xE1A04000, "hook_artists_recount", "bl"),  # mov r4, r0: Apple's Artists count, after its push
     (0x0766C4, 0xE3A020FF, "hook_about_version", "bl"),  # mov r2, #0xff: About's version text has been formatted

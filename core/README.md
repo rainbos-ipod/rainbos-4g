@@ -132,7 +132,8 @@ they skip.
 `RainbOS/hello.txt`. One disk has no extensions. The extension disk holds hello, a second copy of hello, a copy
 marked API major 2, one cut short and one whose header claims 2^30 relocations. The bad-site disk holds no hello, only
 a copy expecting another instruction at its site and one hooking its site twice. It boots the extension disk with
-and without Menu and Play held from reset, the bad-site disk, and the plain disk on battery and on USB power. Each
+Menu and Play held from reset and without them, the plain disk with them let go before the parse check, the bad-site
+disk, and the plain disk on battery and on USB power. Each
 of those runs opens Settings, About and saves the screen. A sixth run boots a disk holding hello and the
 [`research/0035-menu-function`](../research/0035-menu-function/) extension, chooses Music, Composers three times
 and runs on through two more ticks; a seventh boots the disk that run saved, as a missed try at disk mode would.
@@ -214,7 +215,7 @@ that matters. The results are in the
 | What | Where |
 |---|---|
 | Code and initialised data | `0x356f20` up, appended to `osos`; Apple's code runs at its image offsets through the alias at 0 |
-| `.bss`, about 42 KiB | after the code, not in the image; the first hook zeroes it, because nothing reloads it on a warm reset |
+| `.bss`, about 42 KiB | after the code, not in the image; `core_boot` zeroes it, because nothing reloads it on a warm reset |
 | Apple's functions | bound by address in the symbol file [`sdk/apple.ld`](../sdk/apple.ld), addresses only |
 | Extensions | in the heap, one block each for the image, its `.bss` and its trampolines |
 
@@ -230,6 +231,7 @@ replaces the first instruction of the global lookup's not-found exit with `b`, a
 | `0x7cdec` | `ldr r4, [r5, #0x20]` | the interface task's event loop receives an event, several times a second | `core_event` |
 | `0x94b7c` | `mov r1, #0x80000001` | the script engine looks up a global ID it does not know | `core_function_object` |
 | `0x755d8` | `ldr r0, [sp, #4]` | Apple's resource lookup, `0x75584`, is about to return what it found, from any task | `core_resource` |
+| `0x159b0c` | `mov r6, #0` | the click wheel task, `0x159ae4`, has configured the controller at `0x155644` | `core_wheel_start` |
 | `0x115c1c` | `mov r4, r0` | the DSP chain, `0x115b68`, on the CPU's output worker, has run the EQ on an output slot | `core_audio` |
 | `0x1059bc` | `mov r0, #1` | Apple's EQ loader, `0x105884`, on the COP, has filled the EQ block and is about to mark it ready | `core_eq_precut` |
 | `0x766c4` | `mov r2, #0xff` | the About screen, `0x7669c`, has formatted Apple's version at `sp + 4` | `core_about_version` |
@@ -239,8 +241,9 @@ replaces the first instruction of the global lookup's not-found exit with `b`, a
 
 The first three run in the interface task, the one that runs the parse driver and most of Apple's own file access. A
 first version wrote from the watchdog task, which wakes every 10 s; there each open took seconds and each write
-failed with -13, so the file layer belongs to the interface task. `core_event` does nothing until `core_boot` has run,
-and nothing from any task whose stack is more than 64 KiB from the one `core_boot` ran on.
+failed with -13, so the file layer belongs to the interface task. `core_wheel_start` runs earlier, in the click wheel
+task, and writes only initialised data because `core_boot` has not zeroed `.bss` yet. `core_event` does nothing
+until `core_boot` has run, and nothing from any task whose stack is more than 64 KiB from the one `core_boot` ran on.
 
 The core writes nothing on external power, GPIO C2 low for FireWire or D3 high for USB, because a host may have
 the volume mounted then. Nor does it write during playback while the disk is powered off:
@@ -399,17 +402,20 @@ wheel itself (ticket 0169). This is what 3.1.1 does, read from its code:
   reported 0x1a, Menu, Play and Next, after Next changed. A press a split second before the Apple logo shows works
   because it comes after the wheel task sets the controller up.
 
-The core asks the wheel in `wheel_buttons_now`. With IRQ and FIQ off, it sends `0x8000023a` as `0x1556c4` does,
-waits at most 1.5 ms for the command to go and 1.5 ms for the reply, and takes the reply as `0x149638` does. It
-leaves any other packet waiting at `0x7000c140`, so Apple's interrupt takes it once interrupts are back on. It
-keeps a packet that arrived while the command went instead of clearing it. It does not write `0x10419c6c`, so
-Apple's driver posts no button events for Menu and Play held from the reset, and none when they are let go.
+The core asks the wheel in `wheel_buttons_now`, first at `0x159b0c` just after the wheel task's setup and again in
+`core_boot` at the parse driver. The first answer stays in initialised data, so a hold from the reset still counts
+if it is let go before the parse check; the driver's word and the parse answer still see presses made after the
+controller is set up. With IRQ and FIQ off, `wheel_buttons_now` sends `0x8000023a` as `0x1556c4` does, waits at
+most 1.5 ms for the command to go and 1.5 ms for the reply, and takes the reply as `0x149638` does. It leaves any
+other packet waiting at `0x7000c140`, so Apple's interrupt takes it once interrupts are back on. It keeps a packet
+that arrived while the command went instead of clearing it. It does not write `0x10419c6c`, so Apple's driver posts
+no button events for Menu and Play held from the reset, and none when they are let go.
 
 ## The report
 
 ```text
 RainbOS 4G core heap report, format 2
-safe boot: not held (buttons 0x0, wheel 0x0, driver 0x0, Menu+Play, read at parse)
+safe boot: not held (buttons 0x0, wheel 0x0, driver 0x0, early 0x0, Menu+Play, read at parse)
 iram 0x4000601c: 0x...
 power: battery (gpio c 0x4, d 0x0)
 disk: hard disk, model "TOSHIBA MK2004GAL", firmware "JC102A"
@@ -461,7 +467,8 @@ presses does, can end up in Shuffle Songs that way. `free_blocks`, `free_sum` an
 can change it during the walk, so every pointer is checked and a walk that fails reports zeros. In the emulator
 the sum matches the free word exactly. `buttons` uses the wheel's bits: Select 1, Next 2, Previous 4, Play 8,
 Menu 0x10. `wheel` gives the buttons the click wheel replied were held, or `no reply` when no reply came within
-1.5 ms; `driver` gives the buttons Apple's driver held at `0x10419c6c`; `buttons` gives both together (ticket 0169).
+1.5 ms; `driver` gives the buttons Apple's driver held at `0x10419c6c`; `early` gives the buttons the wheel replied held
+just after its setup, or `no reply`; `buttons` gives the two parse-time figures together (ticket 0169).
 `iram 0x4000601c` is the word the run-time findings tie to the heap's start, read when the parse
 driver starts. The report needs the parse driver: it identifies the interface task, and without it the core
 writes nothing.

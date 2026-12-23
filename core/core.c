@@ -207,6 +207,9 @@ _Static_assert(LIST_FIRST_ID == FIRST_EXT_ID + MAX_FUNCTIONS, "list IDs follow t
 __attribute__((section(".data"))) static u32 bss_ready = 0;
 extern u8 __bss_start[], __bss_end[], __image_start[], __image_end[];
 
+/* Set by core_wheel_start before init() zeroes .bss, so it lives in initialised data, which the image reloads. */
+__attribute__((section(".data"))) static volatile u32 early_wheel = WHEEL_NO_REPLY;
+
 static struct {
     u32 booted;
     u32 imported;
@@ -719,12 +722,18 @@ static u32 wheel_buttons_now(void)
 
 static int combo(u32 buttons) { return (buttons & SAFE_BOOT_COMBO) == SAFE_BOOT_COMBO; }
 
+/* Called from Apple's wheel task just after its setup; it writes only early_wheel, so it can run before init(). */
+void core_wheel_start(void)
+{
+    early_wheel = wheel_buttons_now();
+}
+
 static void boot(void)
 {
-    u32 driver = REG32(BUTTONS) & 0x1f, wheel = wheel_buttons_now();
-    int replied = wheel != WHEEL_NO_REPLY;
+    u32 driver = REG32(BUTTONS) & 0x1f, wheel = wheel_buttons_now(), early = early_wheel;
+    int replied = wheel != WHEEL_NO_REPLY, early_replied = early != WHEEL_NO_REPLY;
     state.booted = 1;
-    state.safe_boot = combo(driver) || (replied && combo(wheel));
+    state.safe_boot = (early_replied && combo(early)) || combo(driver) || (replied && combo(wheel));
     state.task_sp = stack_here();
     put("RainbOS 4G core heap report, format 3");
     end_line();
@@ -738,6 +747,11 @@ static void boot(void)
         put("no reply");
     put(", driver ");
     put_hex(driver);
+    put(", early ");
+    if (early_replied)
+        put_hex(early);
+    else
+        put("no reply");
     put(", Menu+Play, read at parse)");
     end_line();
     put("iram 0x4000601c: ");

@@ -24,6 +24,12 @@
     mov     pc, lr
 .endm
 
+@ The click wheel task, 0x159ae4, at 0x159b0c just after its setup 0x155644 has configured the controller and
+@ before the task loops: asks the wheel for the buttons held now, so a hold from reset survives being let go
+@ before the database parse driver (ticket 0169). This runs before core_boot, so core_wheel_start writes only
+@ initialised data.
+HOOK hook_wheel_start, core_wheel_start, mov r6, #0
+
 @ The database parse driver, after its push: the data volume is mounted, and this task's stack is large.
 @ r0 still holds the driver's argument, which core_boot takes.
 HOOK hook_boot, core_boot, mov r4, r0

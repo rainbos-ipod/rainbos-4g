@@ -18,7 +18,8 @@ saves a copy of your iPod's software first and can put it back at any time.
 - **Shuffle on big libraries.** Shuffle can play libraries up to 28,000 songs.
 - **WAV files play to the end.** Apple's player cut the last 26 milliseconds of every WAV track.
 - **Safe start.** To run RainbOS with no features, hold Menu and Play from the reset until the menu shows. RainbOS
-  checks them about 6 s after the reset, as the iPod starts reading its music. About then reads RainbOS safe.
+  asks the click wheel when its driver starts and again about 6 s after the reset, as the iPod starts reading its
+  music. About then reads RainbOS safe.
 - **A crash screen.** If a feature crashes, the iPod names it and leaves it out at the next start, instead of
   restarting over and over.
 
