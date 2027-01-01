@@ -3,7 +3,7 @@
 The core is the part of RainbOS written into Apple's firmware image. It checks for safe boot, loads extensions and
 gives them an API, hooks and Apple's lists, strings, menus and Settings, tells flash from a hard disk, reports the
 heap, fixes two shuffle bugs, stops Apple's EQ presets clipping, plays WAV tracks to their end, fixes four limits on
-long audiobooks, and shows a crash screen. The core does twelve things.
+long audiobooks, fixes Apple's IDE DMA alignment check, and shows a crash screen. The core does fifteen things.
 
 - **Safe-boot check.** When the database parse driver starts, about 6 s after reset on the player and 0.13 s in
   the emulator, the core asks the click wheel for the buttons held now and reads the buttons Apple's click wheel
