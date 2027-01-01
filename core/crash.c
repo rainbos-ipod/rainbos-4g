@@ -27,6 +27,11 @@ extern int apple_write(int fd, const void *buf, u32 len);
 extern int apple_close(int fd);
 extern u8 __image_start[], __image_end[];
 
+/* core.c: crash-safe file writes and recovery (ticket 0284). */
+extern int safe_write(const char *path, const void *data, u32 bytes);
+extern int safe_copy(const char *from, const char *to);
+extern void safe_recover(const char *path);
+
 #ifndef RAINBOS_VERSION
 #define RAINBOS_VERSION "dev"
 #endif
@@ -554,15 +559,6 @@ static u32 report(const struct record *r, const char *where)
     return (u32)(p - text);
 }
 
-static void write_file(const char *path, const char *data, u32 bytes)
-{
-    int fd = apple_open(apple_current_volume(), path, OPEN_WRITE);
-    if (fd < 0)
-        return;
-    apple_write(fd, data, bytes);
-    apple_close(fd);
-}
-
 static int read_file(const char *path, char *buf, u32 size)
 {
     int fd = apple_open(apple_current_volume(), path, OPEN_READ);
@@ -582,15 +578,21 @@ static char *crash_path(char *path, u32 n)
     return path;
 }
 
-/* crash.txt moves to crash1.txt and so on, up to KEPT_CRASHES, before a new report replaces it. Uses text. */
+/* Finishes any crash or mark write a reset interrupted, before reading or moving the files. */
+static void recover_crashes(void)
+{
+    char path[24];
+    for (u32 n = 0; n <= KEPT_CRASHES; n++)
+        safe_recover(crash_path(path, n));
+    safe_recover(SKIP_PATH);
+}
+
+/* crash.txt moves to crash1.txt and so on, up to KEPT_CRASHES, before a new report replaces it. */
 static void keep_earlier_crashes(void)
 {
     char from[24], to[24];
-    for (u32 n = KEPT_CRASHES; n > 0; n--) {
-        int got = read_file(crash_path(from, n - 1), text, TEXT_BYTES);
-        if (got >= 0)
-            write_file(crash_path(to, n), text, (u32)got);
-    }
+    for (u32 n = KEPT_CRASHES; n > 0; n--)
+        safe_copy(crash_path(from, n - 1), crash_path(to, n));
 }
 
 static u32 parse_hex(const char **t)
@@ -677,7 +679,7 @@ static void write_marks(void)
         p = text_to(p, marks[i].file);
         p = text_to(p, "\n");
     }
-    write_file(SKIP_PATH, text, (u32)(p - text));
+    safe_write(SKIP_PATH, text, (u32)(p - text));
 }
 
 static void mark(const struct record *r)
@@ -703,6 +705,7 @@ static void mark(const struct record *r)
  * battery, and its mark holds for this start only. */
 void crash_boot(void (*log)(const char *))
 {
+    recover_crashes();
     const struct record *r = (const struct record *)FAST_RECORD;
     const char *where = "fast RAM at 0x40015200";
     if (!valid(r)) {
@@ -713,11 +716,12 @@ void crash_boot(void (*log)(const char *))
     if (!valid(r))
         return;
     int writing = !external_power();
+    int wrote = 0;
     if (writing) {
         keep_earlier_crashes();
         u32 n = report(r, where);
         char path[24];
-        write_file(crash_path(path, 0), text, n);
+        wrote = safe_write(crash_path(path, 0), text, n) == 0;
     }
     char *p = text_to(text, "crash: the last start stopped on ");
     p = text_to(p, kind_name(r->kind));
@@ -732,12 +736,19 @@ void crash_boot(void (*log)(const char *))
         mark(r);
     }
     log(text);
-    log(writing ? "crash: the report is RainbOS\\crash.txt" : "crash: on external power; the report waits for a start on battery");
+    if (!writing)
+        log("crash: on external power; the report waits for a start on battery");
+    else if (!wrote)
+        log("crash: the report could not be written; it waits for the next start");
+    else
+        log("crash: the report is RainbOS\\crash.txt");
     if (writing) {
         if (r->found != FOUND_NONE)
             write_marks();
-        ((volatile u32 *)FAST_RECORD)[0] = 0;
-        UNCACHED(&sdram_record)->magic = 0;
+        if (wrote) {
+            ((volatile u32 *)FAST_RECORD)[0] = 0;
+            UNCACHED(&sdram_record)->magic = 0;
+        }
     }
 }
 

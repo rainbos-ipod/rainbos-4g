@@ -39,6 +39,11 @@ extern int crash_skipped(const char *file, u32 bytes, u32 sum);
 extern u32 crash_sum(const void *data, u32 bytes, u32 sum);
 #define CRASH_SUM_START 2166136261u
 
+/* core.c: writes through a temp file, finished or recovered at the next start (ticket 0284). */
+int safe_write(const char *path, const void *data, u32 bytes);
+int safe_copy(const char *from, const char *to);
+void safe_recover(const char *path);
+
 /* hooks.S */
 extern void core_sync_code(void);
 extern const u32 ext_trampoline[], ext_trampoline_end[], ext_trampoline_displaced[], ext_trampoline_return[],
@@ -531,20 +536,13 @@ static void write_report(void)
 {
     if (!state.dirty || external_power())
         return;
-    int fd = apple_open(apple_current_volume(), REPORT_PATH, OPEN_WRITE);
-    if (fd < 0) {
-        state.write_errors++;
-        state.last_error = fd;
-        return;
-    }
-    int n = apple_write(fd, report, state.len);
-    if (n == (int)state.len) {
+    int err = safe_write(REPORT_PATH, report, state.len);
+    if (err == 0) {
         state.dirty = 0;
     } else {
         state.write_errors++;
-        state.last_error = n;
+        state.last_error = err;
     }
-    apple_close(fd);
 }
 
 static void read_hello(void)
@@ -797,12 +795,8 @@ static void write_load_log(void)
 {
     if (!load_dirty || external_power())
         return;
-    int fd = apple_open(apple_current_volume(), LOAD_PATH, OPEN_WRITE);
-    if (fd < 0)
-        return;
-    if (apple_write(fd, load_log, load_len) == (int)load_len)
+    if (safe_write(LOAD_PATH, load_log, load_len) == 0)
         load_dirty = 0;
-    apple_close(fd);
 }
 
 static void api_log(const char *text)
@@ -1387,6 +1381,7 @@ static void load_extension(const char *name)
         end_log();
         return;
     }
+
     /* The body reaches the core through Apple's disk code, whose boot window spoiled the first read of a sound
      * file on the owner's Mac-formatted player (tickets 0290, 0202). A body that does not read whole, or whose
      * tables fail the checks, is read once more before the file is refused. A file is never read a third time.
@@ -1639,8 +1634,8 @@ static void load_extensions(void)
 }
 
 /* The report's lines on where RainbOS's code and data are: the core's, outside the heap, and each loaded
- * extension's block. A block taken before Apple's read-ahead cache took its blocks comes out of the cache's share
- * of the heap. Part of the header, so a full report keeps them. */
+ * extension's block. A block taken before Apple's read-ahead cache took its blocks says `where=cache`; one taken
+ * after says `where=heap`. The label names a time, not a place. Part of the header, so a full report keeps them. */
 static void report_memory(void)
 {
     put("core: image=");
@@ -1688,21 +1683,299 @@ static const char *kept_path(char *path, const char *stem, u32 n)
     return path;
 }
 
-/* Copies a file of up to `size` bytes. A missing source leaves the destination as it is. */
-static void copy_file(const char *from, const char *to, char *buf, u32 size)
+/* Writing files so a reset never loses their last good copy (ticket 0284).
+ *
+ * Apple's file layer has no rename or delete, and apple_open mode 2 creates or truncates. A write goes first to
+ * <path>.new: the bytes then a 12-byte tail of magic, length and FNV-1a sum. Only a complete temp is copied over
+ * <path>, and then the temp is emptied. A reset while the temp is being written leaves <path> as it was; a reset
+ * during the copy leaves the complete temp, which the next start copies over again. The copy's own open truncates
+ * <path> briefly; the temp holds the new bytes until the copy is done, so recovery never needs the old file. */
+#define FROM_START (-1)
+#define FROM_END 1
+#define SAFE_PATH 32
+#define SAFE_MAGIC 0x31425752u /* "RBW1" */
+#define SAFE_SECTOR 512
+struct safe_tail {
+    u32 magic, bytes, sum;
+};
+_Static_assert(sizeof(struct safe_tail) == 12, "the safe-write tail is three words");
+
+extern int apple_seek(int fd, int offset, int whence);
+
+static void safe_temp_path(char *out, const char *path)
 {
-    int fd = apple_open(apple_current_volume(), from, OPEN_READ);
+    u32 at = 0;
+    while (path[at] && at < SAFE_PATH - 5) {
+        out[at] = path[at];
+        at++;
+    }
+    out[at++] = '.';
+    out[at++] = 'n';
+    out[at++] = 'e';
+    out[at++] = 'w';
+    out[at] = 0;
+}
+
+static int write_all(int fd, const void *data, u32 bytes)
+{
+    const u8 *p = data;
+    while (bytes) {
+        int n = apple_write(fd, p, bytes);
+        if (n <= 0)
+            return -1;
+        p += n;
+        bytes -= (u32)n;
+    }
+    return 0;
+}
+
+static int read_all(int fd, void *data, u32 bytes)
+{
+    u8 *p = data;
+    while (bytes) {
+        int n = apple_read(fd, p, bytes);
+        if (n <= 0)
+            return -1;
+        p += n;
+        bytes -= (u32)n;
+    }
+    return 0;
+}
+
+/* Where a seek to n sectors lands: -1 short of the end, 0 at it, 1 past it, or 2 for an answer HFS+ never gives. */
+static int sectors_vs_end(int fd, u32 n)
+{
+    u32 at = n * SAFE_SECTOR;
+    int to = apple_seek(fd, (int)at, FROM_START);
+    return to == (int)at ? -1 : to == 1 ? 0 : to < 0 ? 1 : 2;
+}
+
+/* The file's size. HFS+'s seek to the end answers 1 for empty files and files of whole blocks, so find the end by
+ * seeking in sectors; album_art.c uses the same workaround. */
+static int safe_file_size(int fd)
+{
+    u32 byte, below, above;
+    int size = apple_seek(fd, 0, FROM_END), at;
+    if (size != 1)
+        return size;
+    if (apple_seek(fd, 0, FROM_START) == 1)
+        return 0;
+    if (apple_seek(fd, 1, FROM_START) != 1 || apple_read(fd, &byte, 1) != 1)
+        return 1;
+    for (below = 0, above = 1; (at = sectors_vs_end(fd, above)) < 0; below = above, above *= 2)
+        if (above >= 0x200000u)
+            return -1;
+    while (at == 1 && above - below > 1) {
+        u32 mid = below + (above - below) / 2;
+        int m = sectors_vs_end(fd, mid);
+        if (m < 0) {
+            below = mid;
+        } else {
+            above = mid;
+            at = m;
+        }
+    }
+    return at == 0 ? (int)(above * SAFE_SECTOR) : -1;
+}
+
+/* A temp file whose tail holds its length and sum: 1 if it is complete, with its data bytes in *bytes. */
+static int temp_ok(int fd, u32 *bytes)
+{
+    int size = safe_file_size(fd);
+    if (size < (int)sizeof(struct safe_tail))
+        return 0;
+    u32 data = (u32)size - sizeof(struct safe_tail);
+    if (apple_seek(fd, 0, FROM_START) != 0)
+        return 0;
+    u8 chunk[128];
+    u32 at = 0, sum = CRASH_SUM_START;
+    while (at < data) {
+        u32 want = data - at < sizeof chunk ? data - at : sizeof chunk;
+        int got = apple_read(fd, chunk, want);
+        if (got <= 0 || (u32)got > want)
+            return 0;
+        sum = crash_sum(chunk, (u32)got, sum);
+        at += (u32)got;
+    }
+    struct safe_tail tail;
+    if (read_all(fd, &tail, sizeof tail) != 0)
+        return 0;
+    if (tail.magic != SAFE_MAGIC || tail.bytes != data || tail.sum != sum)
+        return 0;
+    *bytes = data;
+    return 1;
+}
+
+/* Copies the temp's data to the open destination. The destination is opened before this call, which is what
+ * truncates it; the temp still holds every byte if a reset comes now. */
+__attribute__((noinline)) static int write_stream(int out, int in, u32 bytes)
+{
+    u8 chunk[128];
+    u32 at = 0;
+    while (at < bytes) {
+        u32 want = bytes - at < sizeof chunk ? bytes - at : sizeof chunk;
+        int got = apple_read(in, chunk, want);
+        if (got <= 0 || (u32)got > want || write_all(out, chunk, (u32)got) != 0)
+            return -1;
+        at += (u32)got;
+    }
+    return 0;
+}
+
+/* Copies a complete temp over its canonical file, then empties it. A reset during the copy leaves the temp. */
+static int commit_temp(const char *path, const char *tmp, u32 bytes)
+{
+    void *vol = apple_current_volume();
+    int in = apple_open(vol, tmp, OPEN_READ);
+    if (in < 0)
+        return -1;
+    if (bytes > 0 && apple_seek(in, 0, FROM_START) != 0) {
+        apple_close(in);
+        return -1;
+    }
+    int out = apple_open(vol, path, OPEN_WRITE);
+    if (out < 0) {
+        apple_close(in);
+        return out;
+    }
+    int ok = write_stream(out, in, bytes) == 0;
+    apple_close(in);
+    apple_close(out);
+    if (!ok)
+        return -1;
+    int empty = apple_open(vol, tmp, OPEN_WRITE);
+    if (empty >= 0)
+        apple_close(empty);
+    return 0;
+}
+
+/* Finishes an interrupted write of path: 1 if a complete temp was copied, 0 if none or not valid, or < 0 on an
+ * error. No write happens when there is no complete temp. */
+__attribute__((noinline)) static int finish_temp(const char *path)
+{
+    char tmp[SAFE_PATH];
+    safe_temp_path(tmp, path);
+    int fd = apple_open(apple_current_volume(), tmp, OPEN_READ);
     if (fd < 0)
-        return;
-    int n = apple_read(fd, buf, size);
+        return fd;
+    u32 bytes;
+    int ok = temp_ok(fd, &bytes);
     apple_close(fd);
-    if (n < 0)
-        return;
-    fd = apple_open(apple_current_volume(), to, OPEN_WRITE);
+    if (!ok)
+        return 0;
+    return commit_temp(path, tmp, bytes) == 0 ? 1 : -1;
+}
+
+/* Empties a temp whose data is already in place; the file stays as a marker that nothing is waiting. */
+static void empty_temp(const char *tmp)
+{
+    int fd = apple_open(apple_current_volume(), tmp, OPEN_WRITE);
+    if (fd >= 0)
+        apple_close(fd);
+}
+
+/* A stop point for tests: the temp is complete and the canonical file has just been truncated for the copy. */
+static volatile int canonical_mark;
+__attribute__((noinline)) static void canonical_started(void)
+{
+    canonical_mark++;
+}
+
+/* Writes path through its temp, then writes path from the same bytes. The temp is not read back: Apple's read cache
+ * can still hold the previous contents of a cluster the temp has just reused. A reset during the second write leaves
+ * the complete temp for the next boot. Returns 0 or a negative error, as apple_open does. */
+int safe_write(const char *path, const void *data, u32 bytes)
+{
+    char tmp[SAFE_PATH];
+    safe_temp_path(tmp, path);
+    int fd = apple_open(apple_current_volume(), tmp, OPEN_WRITE);
     if (fd < 0)
-        return;
-    apple_write(fd, buf, (u32)n);
+        return fd;
+    struct safe_tail tail = {SAFE_MAGIC, bytes, crash_sum(data, bytes, CRASH_SUM_START)};
+    int ok = write_all(fd, data, bytes) == 0 && write_all(fd, &tail, sizeof tail) == 0;
     apple_close(fd);
+    if (!ok)
+        return -1;
+    int out = apple_open(apple_current_volume(), path, OPEN_WRITE);
+    if (out < 0)
+        return out;
+    canonical_started();
+    ok = write_all(out, data, bytes) == 0;
+    apple_close(out);
+    if (!ok)
+        return -1;
+    empty_temp(tmp);
+    return 0;
+}
+
+/* Copies a file through to's temp and over to. A missing source leaves to as it is. Like safe_write, the copy to
+ * to comes from the source, not from a read back of the temp. */
+int safe_copy(const char *from, const char *to)
+{
+    void *vol = apple_current_volume();
+    int in = apple_open(vol, from, OPEN_READ);
+    if (in < 0)
+        return in;
+    int size = safe_file_size(in);
+    if (size < 0) {
+        apple_close(in);
+        return -1;
+    }
+    if (size > 0 && apple_seek(in, 0, FROM_START) != 0) {
+        apple_close(in);
+        return -1;
+    }
+    char tmp[SAFE_PATH];
+    safe_temp_path(tmp, to);
+    int fd = apple_open(vol, tmp, OPEN_WRITE);
+    if (fd < 0) {
+        apple_close(in);
+        return fd;
+    }
+    u8 chunk[128];
+    u32 at = 0, sum = CRASH_SUM_START;
+    int ok = 1;
+    while (ok && at < (u32)size) {
+        u32 want = (u32)size - at < sizeof chunk ? (u32)size - at : sizeof chunk;
+        int got = apple_read(in, chunk, want);
+        if (got <= 0 || (u32)got > want || write_all(fd, chunk, (u32)got) != 0) {
+            ok = 0;
+        } else {
+            sum = crash_sum(chunk, (u32)got, sum);
+            at += (u32)got;
+        }
+    }
+    struct safe_tail tail = {SAFE_MAGIC, (u32)size, sum};
+    if (ok)
+        ok = write_all(fd, &tail, sizeof tail) == 0;
+    apple_close(fd);
+    if (!ok || at != (u32)size) {
+        apple_close(in);
+        return -1;
+    }
+    if (size > 0 && apple_seek(in, 0, FROM_START) != 0) {
+        apple_close(in);
+        return -1;
+    }
+    int out = apple_open(vol, to, OPEN_WRITE);
+    if (out < 0) {
+        apple_close(in);
+        return out;
+    }
+    canonical_started();
+    ok = write_stream(out, in, (u32)size) == 0;
+    apple_close(in);
+    apple_close(out);
+    if (!ok)
+        return -1;
+    empty_temp(tmp);
+    return 0;
+}
+
+/* Copies any complete temp for path over path; no-op when there is none. */
+void safe_recover(const char *path)
+{
+    finish_temp(path);
 }
 
 /* Moves the earlier boots' logs one step along the chain before this boot rewrites heap.txt and load.txt. A try
@@ -1711,15 +1984,14 @@ static void keep_earlier_boots(void)
 {
     static const char *const stems[] = {"heap", "load"};
     char from[24], to[24];
+    for (u32 s = 0; s < 2; s++)
+        for (u32 n = 0; n <= KEPT_BOOTS; n++)
+            safe_recover(kept_path(from, stems[s], n));
     if (external_power())
-        return;
-    char *buf = counted_alloc(OWNER_CORE, REPORT_BYTES);
-    if (!buf)
         return;
     for (u32 s = 0; s < 2; s++)
         for (u32 n = KEPT_BOOTS; n > 0; n--)
-            copy_file(kept_path(from, stems[s], n - 1), kept_path(to, stems[s], n), buf, REPORT_BYTES);
-    counted_free(buf);
+            safe_copy(kept_path(from, stems[s], n - 1), kept_path(to, stems[s], n));
 }
 
 /* The database parse driver starts: the volume is mounted. Runs once a boot, though the driver runs again after
