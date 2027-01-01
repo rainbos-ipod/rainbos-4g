@@ -433,14 +433,15 @@ after RepriseOS's per-package figures. The header's `core` line gives the core's
 data, and its `.bss`, which live in RAM after Apple's image, outside Apple's heap. An `ext` line for each loaded
 extension, in load order, gives its file, its ID, its image, its `.bss`, the trampolines the loader built for its
 hooks, 52 bytes a hook, and the loader's block, which holds all three, with the block's address. `where=cache` says
-the block was taken before Apple's read-ahead cache took its 256 KiB blocks, so it comes out of the cache's share
-of the heap: the cache gets a block fewer, or the same count with less left over (see
-[Album Art's costs](https://github.com/rainbos-ipod/rainbos-extensions/blob/main/album-art/README.md#what-it-costs)). `where=heap` would say it was taken after.
+the block was taken before Apple's read-ahead cache took its 256 KiB blocks; `where=heap` would say it was taken
+after. The label names a time, not a place: there is one heap for both, and a block taken first leaves the cache a
+block fewer or the same count with less left over (see
+[Album Art's costs](https://github.com/rainbos-ipod/rainbos-extensions/blob/main/album-art/README.md#what-it-costs)).
 
 Every block says `cache` today, because the loader runs at the parse driver's start and the fill comes later in the
-same driver, after the import; the label names a time, not a place, and it cannot say `heap` until the loader moves
-past the fill. The cost is small and measured: eight extensions' blocks, 127,424 bytes, cost the cache one block of
-its ninety-five and left the menus more free heap, not less (ticket 0291).
+same driver, after the import; it cannot say `heap` until the loader moves past the fill. The cost is small and
+measured: eight extensions' blocks, 127,424 bytes, cost the cache one block of its ninety-five and left the menus
+more free heap, not less (ticket 0291).
 
 The loader places nothing in fast RAM.
 

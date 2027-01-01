@@ -1,58 +1,62 @@
 {
   "album-art": {
-    "sha256": "119ccfa5cf1185952cd267288e0bc770b8bc9c09c9c5e4a3736853bb74f68df9",
-    "version": "1.2"
+    "sha256": "09b0b4dc59426510754e632534dd31c475e0671b5b5a6b9a069431a89f00609e",
+    "version": "1.5"
   },
   "album-artists": {
-    "sha256": "f2691d87293577c0f72070fe24c9aa3037091d34016236958d49d2783f47da48",
-    "version": "1.0"
+    "sha256": "74a663b26aceebbdb62043e0c042a496a088c8a3622f0e11b35ac81628211b25",
+    "version": "1.1"
   },
   "album-mix": {
     "sha256": "885c27a37914eed2620f519d896d0b424de2b5041bce115f5b259cea18b6411f",
     "version": "1.0"
   },
   "chapters": {
-    "sha256": "123662748942ac2d9aa582304b0f7610c07535ef0e9aeebe53f6a2f293ba19e2",
-    "version": "1.1"
+    "sha256": "764bab4b4d8b4e6f19a63e8d1e7c6254da80893f9fd285869cc614a9482d57ed",
+    "version": "1.2"
   },
   "crossfeed": {
     "sha256": "e1e90926bf79f49e876eb2be447e6aec1223df0c203e51de41bd1b5a2eee504a",
     "version": "1.1"
   },
   "custom-eq": {
-    "sha256": "0f4e2a40a0de5b2b1ab2f7551f1b3ba9efcc8277c0ee6e78071ccede50d551fc",
-    "version": "1.0"
+    "sha256": "5d8a6d8e206084b8d8d28e3260f369112ee42906501eb5d8077a3b980ff87e5e",
+    "version": "1.1"
   },
   "gapless": {
-    "sha256": "b1cfe18a4721cac43cd6f1cba7b8efb921bc84727aefe484466f2fccb99e18c2",
-    "version": "1.0"
+    "sha256": "dd74c511d8d404cef6fcdb526d7a1988f00ec55ee8dbf8dfe0551b9b28b62542",
+    "version": "1.1"
   },
   "hello": {
     "sha256": "0616d7eae3cab286c0191e6d5cc0d42fb9c2125de41ca27d1e99be31c697a93c",
     "version": "1.1"
   },
   "hold-menu": {
-    "sha256": "8f862f079306f3512fead73041b89f05b30a77af14cfb5191935ea3aad237d87",
-    "version": "1.0"
+    "sha256": "89215b2cd4f97e98b9c08c1feefa91601f467ab524776af1906f35da21c92976",
+    "version": "1.1"
   },
   "long-names": {
     "sha256": "15ef28bf4606e69e0425e969c71b1eea6678b76377ee2a0af57adb073d5a4cf8",
     "version": "1.0"
   },
   "lyrics": {
-    "sha256": "a39de8ac167564345305f194d9b3b32b237f2191ea0dccb67a20d72ff02f8b00",
-    "version": "1.0"
+    "sha256": "84101cd8b4cffd45099ae38558ba12a1838ba6fa42fe39db34d18776e630ab58",
+    "version": "1.1"
   },
   "mono-audio": {
     "sha256": "64e1e0cbc63193e5ba7a3bd030b00bdad534ea4e4b0d156dd89cbfe211621d58",
     "version": "1.0"
   },
   "quick-scroll": {
-    "sha256": "bc016f5430f5ccdfbf2f7ce61794c7bd10a2cbd6ed3b43e1489391282a6cca51",
-    "version": "1.0"
+    "sha256": "6a8dd2b2d6bf1d38ddae28fd8f923990be3dd9b98819c3eef76dd7ad050fa41a",
+    "version": "1.2"
   },
   "up-next": {
-    "sha256": "6b15da161b50fd11571d3730b5eb092bf99c7205de1eccfd082c94c1eb070fe4",
-    "version": "1.1"
+    "sha256": "b86bc1e0c7da576e0dd3bbc99ce826e57ece83c30b910c03efdc250927698ede",
+    "version": "1.2"
+  },
+  "volume-limit": {
+    "sha256": "7262a174f630d1f9e63fbe589d2461504593ae8c57eb836c59c6d90760a7973e",
+    "version": "1.0"
   }
 }

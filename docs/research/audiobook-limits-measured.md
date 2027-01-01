@@ -206,7 +206,7 @@ null pointer, the copy finds nothing, and the read returns -7 (`0x57d58`), which
 Book 17 fits whole, but its last block is read about 1 s after Select, while the cache is filled only to
 `0x7ffe0`. The read copies 1,993 bytes of unfilled buffer. The decoder fails 17 frames in a row, and `0x3516bc`
 ends the stream. Books with longer tails also copied unfilled cache (book 9's was filled to `0x601f0` of
-`0xdd2588`) but their frames did not fail 17 times in a row. The core fixes it at `0x57b98` (rainbos-4g `9500968`):
+`0xdd2588`) but their frames did not fail 17 times in a row. The core fixes it at `0x57b98` (rainbos-4g `c68d764`):
 such a request comes from the disk unless the cache is filled to the end. Real books can hit it. Apple's writer
 (`afconvert -f m4bf`) puts `moov` before `mdat`, so the audio runs to the end of the file. At audiobook bitrates
 the last 32 KiB block holds only 4 to 8 s, so a player would lose at most those seconds, and only when the cache
