@@ -80,6 +80,12 @@ long audiobooks, and shows a crash screen. The core does twelve things.
   `0x3a768` and, on a shuffled list, frees list order once the shuffle order is built. Both lookups first try the
   four positions they answered last. Shuffle Songs costs 53.4 bytes a track instead of 73.2, so it plays 28,000
   tracks where stock stalls on the first song (ticket 0095).
+- **IDE DMA 16-byte alignment fix.** PP5020 IDE DMA (`0xc3000400`) requires 16-byte-aligned buffers, but Apple's
+  `IdeBlockDevice::read` (`0xb9064`) and `IdeBlockDevice::write` (`0xe6978`) only check `tst r0, #3` before using
+  DMA instead of their built-in PIO fallback. On HFS+, `HfsFile`'s 512-byte sector buffer is only 4-byte aligned,
+  leaving unaligned 4–12 byte heads or tails unwritten. `IDE_DMA_FIXES` in `build.py` changes `tst r0, #3` to
+  `tst r0, #15` at `0xb90bc` and `0xe69e4`, routing unaligned transfers through PIO while keeping 16-byte-aligned
+  transfers on DMA (tickets 0293 and 0295).
 
 ## Build and test
 

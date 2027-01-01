@@ -134,6 +134,24 @@ WAV_FIXES = [
 # --- end of WAV fix ---
 
 
+# --- IDE DMA 16-byte alignment fix (tickets 0293, 0295) ---
+# PP5020 IDE DMA (0xc3000400) requires 16-byte-aligned buffers (as Apple's FireWire driver 0xb8f98 checks with
+# `tst r3, #15`), but IdeBlockDevice::read (0xb9064) and ::write (0xe6978) only check `tst r0, #3` before using
+# DMA instead of their built-in PIO fallback. On HFS+, HfsFile's 512-byte sector buffer [f + 0xf8] is only 4-byte
+# aligned (~75% non-16-byte-aligned), so IDE DMA leaves unaligned 4-12 byte heads or tails unwritten. Changing
+# `tst r0, #3` to `tst r0, #15` routes unaligned transfers through Apple's PIO fallback while keeping
+# 16-byte-aligned transfers (like the music read-ahead cache) on DMA.
+IDE_DMA_FIXES = [
+    (0xB90BC, "520fa62c59f7af6bd4396343be7d2798a2a10bac2a2db5f92a8e38338f7fcae4", [
+        0xE310000F,          # tst r0, #15, was tst r0, #3 (IdeBlockDevice::read)
+    ]),
+    (0xE69E4, "520fa62c59f7af6bd4396343be7d2798a2a10bac2a2db5f92a8e38338f7fcae4", [
+        0xE310000F,          # tst r0, #15, was tst r0, #3 (IdeBlockDevice::write)
+    ]),
+]
+# --- end of IDE DMA fix ---
+
+
 # --- Long audiobook fixes (ticket 0071) ---
 # Apple's limits on long audiobooks that ticket 0052 measured (docs/research/audiobook-limits-measured.md).
 # Each entry as in SHUFFLE_FIXES, except that a branch's target may also be the name of a
@@ -354,7 +372,7 @@ def main():
             "data": struct.pack("<I", branch(site, syms[stub], how == "bl")).hex(),
             "expect_sha256": hashlib.sha256(old).hexdigest(),
         })
-    for site, stock_sha256, words in SHUFFLE_FIXES + WAV_FIXES:
+    for site, stock_sha256, words in SHUFFLE_FIXES + WAV_FIXES + IDE_DMA_FIXES:
         data = shuffle_fix_bytes(site, words)
         if stock is not None and hashlib.sha256(stock[site:site + len(data)]).hexdigest() != stock_sha256:
             sys.exit(f"the stock binary does not hold the code the fix at {site:#x} replaces")
@@ -384,9 +402,9 @@ def main():
                        "Apple's output, a WAV fix that plays "
                        "each WAV track's last 1,152 frames, and fixes for long audiobooks: version 1 mdhd, exact "
                        "seek positions, chapter times at any timescale and up to 1,024 chapters, a Now Playing "
-                       "list that costs 20 bytes a track less, and About's Version row reading "
-                       f"\"RainbOS {a.version}\" (tickets 0033, 0035, 0054, 0083, 0069, 0077, 0071, 0095 "
-                       "and 0115).",
+                       "list that costs 20 bytes a track less, an IDE DMA 16-byte alignment fix, and About's "
+                       f"Version row reading \"RainbOS {a.version}\" (tickets 0033, 0035, 0054, 0083, 0069, "
+                       "0077, 0071, 0095, 0115 and 0295).",
         "stock_sha256": STOCK_SHA256,
         "writes": writes,
     }
