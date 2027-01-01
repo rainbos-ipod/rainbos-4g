@@ -134,8 +134,8 @@ class ExtensionMemoryInEmulator(unittest.TestCase):
                 self.assertEqual(int(x["trampolines"]), hooks * TRAMPOLINE_BYTES)
                 self.assertEqual(int(x["block"]), image + bss + hooks * TRAMPOLINE_BYTES)
                 self.assertRegex(x["at"], r"^0x1[0-9a-f]{7}$")
-                # The loader runs at the parse driver, before Apple's read-ahead cache takes its blocks.
-                self.assertEqual(x["where"], "cache")
+                # The loader runs at the parse driver's exit, after Apple's read-ahead cache has taken its blocks.
+                self.assertEqual(x["where"], "heap")
 
     def test_every_sample_gives_each_extension_s_heap_and_the_core_s_and_they_add_up(self):
         report = self.report()

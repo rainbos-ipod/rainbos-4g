@@ -232,6 +232,12 @@ static struct {
     u32 last_us;
     u32 wraps;
     u32 safe_boot;
+    u32 started;
+    u32 driver_buttons;
+    u32 wheel_buttons;
+    u32 early_buttons;
+    u32 eq_fast_ok;
+    u32 import_ms;
     u32 driver;
 } state;
 static char report[REPORT_BYTES];
@@ -728,10 +734,9 @@ void core_wheel_start(void)
 
 static void boot(void)
 {
-    u32 driver = REG32(BUTTONS) & 0x1f, wheel = wheel_buttons_now(), early = early_wheel;
+    u32 driver = state.driver_buttons, wheel = state.wheel_buttons, early = state.early_buttons;
     int replied = wheel != WHEEL_NO_REPLY, early_replied = early != WHEEL_NO_REPLY;
     state.booted = 1;
-    state.safe_boot = (early_replied && combo(early)) || combo(driver) || (replied && combo(wheel));
     state.task_sp = stack_here();
     put("RainbOS 4G core heap report, format 3");
     end_line();
@@ -765,6 +770,12 @@ static void boot(void)
     end_line();
     report_disk();
     read_hello();
+    if (state.imported) {
+        put("import: ");
+        put_dec(state.import_ms);
+        put(" ms");
+        end_line();
+    }
     state.header_len = state.len;
 }
 
@@ -1994,16 +2005,33 @@ static void keep_earlier_boots(void)
             safe_copy(kept_path(from, stems[s], n - 1), kept_path(to, stems[s], n));
 }
 
-/* The database parse driver starts: the volume is mounted. Runs once a boot, though the driver runs again after
- * a sync. The driver's argument leads to the read-ahead cache, which the driver fills after the import. */
+/* The database parse driver starts: capture the driver pointer, safe-boot buttons, and fast EQ without touching
+ * the disk, so the loader and log writes wait until Apple's import and read-ahead cache fill finish (ticket 0292). */
 void core_boot(u32 driver)
 {
     init();
     state.driver = driver;
+    if (state.started)
+        return;
+    state.started = 1;
+    state.driver_buttons = REG32(BUTTONS) & 0x1f;
+    state.wheel_buttons = wheel_buttons_now();
+    state.early_buttons = early_wheel;
+    state.safe_boot = (state.early_buttons != WHEEL_NO_REPLY && combo(state.early_buttons))
+        || combo(state.driver_buttons)
+        || (state.wheel_buttons != WHEEL_NO_REPLY && combo(state.wheel_buttons));
+    state.eq_fast_ok = core_eq_fast_init();
+}
+
+/* The database parse driver exits, after Apple's import and read-ahead cache fill (ticket 0292). Runs once a boot,
+ * though the driver runs again after a sync. */
+void core_load(void)
+{
+    init();
     if (state.booted)
         return;
     boot();
-    if (!core_eq_fast_init())
+    if (!state.eq_fast_ok)
         api_log("eq: fast RAM at 0x40000434 does not hold the core's filter passes; the EQ runs them from SDRAM");
     crash_boot(api_log);
     load_extensions();
@@ -2048,7 +2076,7 @@ void core_import(void)
     if (state.imported)
         return;
     state.imported = 1;
-    sample("import");
+    state.import_ms = uptime_ms();
 }
 
 /* Every event the interface task receives. Samples every TICK_MS and writes then, or during playback with the disk

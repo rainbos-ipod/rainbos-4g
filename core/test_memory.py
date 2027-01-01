@@ -108,18 +108,18 @@ class MemoryInEmulator(unittest.TestCase):
         self.assertRegex(header(report), r"power: [^\n]*\ndisk: " + disk + r"\n")
         self.assertNotIn("cache request", report)
         s = samples(report)
-        self.assertEqual([(x["event"], x.get("cache_blocks")) for x in s[:2]], [("boot", "0"), ("import", "0")], report)
+        self.assertEqual([x["event"] for x in s[:2]], ["boot", "tick"], report)
         ticks = self.ticks(name)
         self.assertGreaterEqual(len(ticks), 2, report)
-        counts = {tick["cache_blocks"] for tick in ticks}
-        # The cache is sized once, at its fill, and never resized: the count Apple's driver reports is the same at
-        # every tick (ticket 0291). A count that moves would mean the driver takes blocks back or asks for more.
+        counts = {x["cache_blocks"] for x in s}
+        # The cache is sized once, at its fill, before the loader and the first sample run, and never resized: the
+        # count Apple's driver reports is the same at boot and every tick (tickets 0291, 0292).
         self.assertEqual(len(counts), 1, report)
-        for tick in ticks:
+        for sample in s:
             # 95 blocks at 100 tracks in the research.
-            self.assertGreaterEqual(int(tick["cache_blocks"]), 90, report)
-            self.assertLessEqual(int(tick["cache_blocks"]), 96, report)
-            self.assertLess(int(tick["free"]), 3_000_000, report)
+            self.assertGreaterEqual(int(sample["cache_blocks"]), 90, report)
+            self.assertLessEqual(int(sample["cache_blocks"]), 96, report)
+            self.assertLess(int(sample["free"]), 3_000_000, report)
         return report
 
     def test_flash_keeps_apples_cache(self):

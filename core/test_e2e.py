@@ -435,18 +435,20 @@ class CoreInEmulator(unittest.TestCase):
         report = self.report("plain")
         self.assertIn("power: battery", report)
         self.assertRegex(report, r"iram 0x4000601c: 0x[0-9a-f]+\n")
+        imp = re.search(r"(?m)^import: (\d+) ms$", report)
+        self.assertIsNotNone(imp, report)
         s = samples(report)
         events = [x["event"] for x in s]
-        self.assertEqual(events[:2], ["boot", "import"], report)
+        self.assertEqual(events[:2], ["boot", "tick"], report)
         self.assertGreaterEqual(events.count("tick"), 2, report)
-        boot, imported, tick = s[0], s[1], s[2]
+        boot, tick = s[0], s[1]
         n = lambda x, k: int(x[k])
-        # 0041 measured 27.2 MB free at the parse driver, 26.8 MB after the import and 1.9 MB once the menus are up.
-        self.assertGreater(n(boot, "free"), 20_000_000, report)
-        self.assertLess(n(imported, "free"), n(boot, "free"), report)
+        # The loader and boot sample run after Apple's import and cache fill, so free heap is already ~1.9 MB and
+        # cache_blocks is nonzero from the first sample (ticket 0292).
+        self.assertGreaterEqual(n(boot, "ms"), int(imp[1]), report)
+        self.assertLess(n(boot, "free"), 4_000_000, report)
+        self.assertGreater(n(boot, "cache_blocks"), 0, report)
         self.assertLess(n(tick, "free"), 4_000_000, report)
-        self.assertGreater(n(tick, "allocs"), n(boot, "allocs"), report)
-        self.assertLess(n(boot, "ms"), n(imported, "ms"))
         self.assertGreaterEqual(n(tick, "ms"), 9_000)
         for x in s:
             self.assertIn(n(x, "regions"), (1, 2, 3), report)

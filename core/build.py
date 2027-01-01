@@ -42,6 +42,7 @@ STOCK_IMAGE_LEN = model(MODEL).image_len
 # runs the instruction it replaces and returns after the site; a `b` stub replaces the path from the site on.
 HOOKS = [
     (0x0D31B8, 0xE1A04000, "hook_boot", "bl"),    # mov r4, r0: the database parse driver, after its push
+    (0x0D3478, 0xE1A00005, "hook_load", "bl"),    # mov r0, r5: the database parse driver's exit, after cache fill
     (0x0B7420, 0xE28D0064, "hook_import", "bl"),  # add r0, sp, #0x64: the importer's normal exit
     (0x07CDEC, 0xE5954020, "hook_event", "bl"),   # ldr r4, [r5, #0x20]: the interface task's event loop
     (0x094B7C, 0xE3A01360, "hook_lookup", "b"),   # mov r1, #0x80000001: the global lookup's not-found exit

@@ -34,6 +34,10 @@ HOOK hook_wheel_start, core_wheel_start, mov r6, #0
 @ r0 still holds the driver's argument, which core_boot takes.
 HOOK hook_boot, core_boot, mov r4, r0
 
+@ The database parse driver's exit, after the import and the read-ahead cache fill (ticket 0292): lr was spent by
+@ 0x4d4bc, and all paths through the driver reach this instruction before pop.
+HOOK hook_load, core_load, mov r0, r5
+
 @ The importer's normal exit, after the library is in memory.
 HOOK hook_import, core_import, add r0, sp, #0x64
 
